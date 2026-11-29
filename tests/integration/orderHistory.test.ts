@@ -29,6 +29,19 @@ describe('Historico de pedidos (com banco)', () => {
         expect(await OrderItem.count({ where: { orderId: id } })).toBe(1);
     });
 
+    // Simula o pedido fechando entre a contagem e o destroy.
+    it('responde 409 quando quem recusa a exclusao e o banco', async () => {
+        const admin = await createAdmin();
+        const product = await createProduct();
+        await pedido(product);
+        const count = jest.spyOn(OrderItem, 'count').mockResolvedValueOnce(0);
+
+        const res = await request(app).delete(`/products/${product.id}`).set(auth(tokenFor(admin)));
+
+        count.mockRestore();
+        expect(res.status).toBe(409);
+    });
+
     it('o banco tambem recusa apagar produto vendido', async () => {
         const product = await createProduct();
         await pedido(product);

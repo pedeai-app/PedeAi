@@ -853,10 +853,11 @@ export const swaggerSpec = {
                 summary: "Remove um produto",
                 security: bearerAuth,
                 responses: {
-                    "204": { description: "Desativado" },
+                    "204": { description: "Excluido" },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
                     "404": { $ref: "#/components/responses/NotFound" },
+                    "409": { description: "Produto ja aparece em pedidos: desative em vez de excluir", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                 },
             },
         },
