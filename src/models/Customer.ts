@@ -76,6 +76,14 @@ export class Customer extends Model {
     })
     declare temporaryPassword: boolean;
 
+    // Nulo para quem nunca trocou. Ver sessionService: token anterior a troca cai.
+    @Column({
+        type: DataType.DATE,
+        allowNull: true,
+        field: 'senhaAlteradaEm',
+    })
+    declare passwordChangedAt: Date | null;
+
     @Column({
         type: DataType.ENUM(...Object.values(Role)),
         allowNull: false,

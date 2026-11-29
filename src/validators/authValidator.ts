@@ -42,6 +42,27 @@ export const changePasswordValidator = [
         .isLength({ min: 6 }).withMessage("A senha deve ter no mínimo 6 caracteres."),
 ];
 
+// Mesmas regras do cadastro; todos opcionais, mas o que vier nao pode ser vazio.
+export const updateProfileValidator = [
+    body("name")
+        .optional()
+        .isString().withMessage("O nome deve ser um texto.")
+        .trim()
+        .isLength({ min: 3, max: 150 }).withMessage("O nome deve ter entre 3 e 150 caracteres."),
+
+    body("phone")
+        .optional()
+        .isString().withMessage("O telefone deve ser um texto.")
+        .trim()
+        .matches(/^\d{10,11}$/).withMessage("O telefone deve conter 10 ou 11 dígitos numéricos."),
+
+    body("address")
+        .optional()
+        .isString().withMessage("O endereço deve ser um texto.")
+        .trim()
+        .isLength({ min: 1, max: 255 }).withMessage("O endereço deve ter entre 1 e 255 caracteres."),
+];
+
 export const loginValidator = [
     body("email")
         .trim()

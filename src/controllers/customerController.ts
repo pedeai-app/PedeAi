@@ -90,11 +90,12 @@ return res.status(200).json(customerData);
     async deactivateCustomer(req: Request, res: Response) {
         try { 
             const { id } = req.params;
-            await customerService.deactivateCustomer(Number(id));
+            await customerService.deactivateCustomer(Number(id), req.user!.id);
             return res.status(204).send();
-        
+
         } catch (error: any) {
-            return res.status(404).json({ message: error.message });
+            const status = error instanceof AccessError ? ACCESS_ERROR_STATUS[error.reason] : 404;
+            return res.status(status).json({ message: error.message });
         }
     }
 

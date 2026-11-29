@@ -1,12 +1,12 @@
 import bcrypt from "bcryptjs";
-import jwt  from "jsonwebtoken";
 import { UniqueConstraintError } from "sequelize";
+import { sequelize } from "../config/database";
+import sessionService from "./sessionService";
 
 import { Customer } from "../models/Customer";
 import { CustomerStatus } from "../enum/CustomerStatus";
 import { Role } from "../enum/Role";
 import { AuditAction } from "../enum/AuditAction";
-import { JWT_SECRET } from "../config/auth";
 import auditLogService, { AuditEntry } from "./auditLogService";
 
 // Log de login nao pode derrubar o login: se o INSERT falhar, a pessoa entra (ou
@@ -19,7 +19,26 @@ async function recordLogin(entry: AuditEntry) {
     }
 }
 
-class AuthService { 
+const PROFILE_FIELDS = ["name", "phone", "address"] as const;
+
+export type ProfileData = Partial<Record<(typeof PROFILE_FIELDS)[number], string>>;
+
+// O que o app guarda sobre quem entrou.
+function toProfile(customer: Customer) {
+    return {
+        id: customer.id,
+        name: customer.name,
+        email: customer.email,
+        phone: customer.phone,
+        address: customer.address,
+        role: customer.role,
+        // O app usa isto para obrigar a troca antes de seguir: a senha atual foi
+        // definida pelo lojista, que a conhece.
+        temporaryPassword: customer.temporaryPassword,
+    };
+}
+
+class AuthService {
 
     async register(
         name: string,
@@ -111,29 +130,51 @@ class AuthService {
 
         await recordLogin({ action: AuditAction.LOGIN_SUCCEEDED, userId: customer.id, createdBy: customer.id });
 
-        const token = jwt.sign(
-            {
-                id: customer.id,
-                role: customer.role
-            },
-            JWT_SECRET,
-            {
-                expiresIn: '1d'
-            }
-        );
-            return {
-                token,
-                customer: {
-                    id: customer.id,
-                    name: customer.name,
-                    email: customer.email,
-                    role: customer.role,
-                    // O app usa isto para obrigar a troca antes de seguir: a senha
-                    // atual foi definida pelo lojista, que a conhece.
-                    temporaryPassword: customer.temporaryPassword
-                }
-            };
+        return {
+            token: sessionService.signToken(customer),
+            customer: toProfile(customer),
+        };
+    }
+
+    async getProfile(customerId: number) {
+        const customer = await Customer.findByPk(customerId);
+
+        if (!customer){
+            throw new Error('Cliente nao encontrado.');
         }
+
+        return toProfile(customer);
+    }
+
+    // Email e papel ficam de fora de proposito: tem caminho proprio.
+    async updateProfile(customerId: number, data: ProfileData) {
+        return sequelize.transaction(async (transaction) => {
+            const customer = await Customer.findByPk(customerId, { transaction });
+
+            if (!customer){
+                throw new Error('Cliente nao encontrado.');
+            }
+
+            const changes: Record<string, { from: string; to: string }> = {};
+            for (const field of PROFILE_FIELDS) {
+                const value = data[field];
+                if (value !== undefined && value !== customer[field]) {
+                    changes[field] = { from: customer[field], to: value };
+                    customer[field] = value;
+                }
+            }
+
+            if (Object.keys(changes).length > 0) {
+                await customer.save({ transaction, fields: [...PROFILE_FIELDS] });
+                await auditLogService.record(
+                    { action: AuditAction.PROFILE_UPDATED, userId: customerId, createdBy: customerId, details: changes },
+                    transaction,
+                );
+            }
+
+            return toProfile(customer);
+        });
+    }
 
     async changePassword(customerId: number, currentPassword: string, newPassword: string) {
 
@@ -156,9 +197,11 @@ class AuthService {
         customer.password = await bcrypt.hash(newPassword, 10);
         // Deixa de ser temporaria: agora so o dono conhece o valor.
         customer.temporaryPassword = false;
+        // Derruba as outras sessoes; esta continua com o token novo.
+        customer.passwordChangedAt = new Date();
         await customer.save();
 
-        return { message: 'Senha alterada com sucesso.' };
+        return { message: 'Senha alterada com sucesso.', token: sessionService.signToken(customer) };
     }
     }
 

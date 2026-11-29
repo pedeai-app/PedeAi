@@ -78,10 +78,25 @@ class AuthController {
 
     async profile (req: Request, res: Response) {
 
-        return res.json({
-            message: 'Acesso autorizado',
-            user: req.user
-        });
+        try {
+            const customer = await authService.getProfile(req.user!.id);
+            return res.json({ customer });
+        } catch (error: any) {
+            return res.status(404).json({ message: error.message });
+        }
+    }
+
+    async updateProfile (req: Request, res: Response) {
+        try {
+            const { name, phone, address } = req.body;
+
+            // O dono vem do token, nunca do corpo.
+            const customer = await authService.updateProfile(req.user!.id, { name, phone, address });
+
+            return res.json({ customer });
+        } catch (error: any) {
+            return res.status(400).json({ message: error.message });
+        }
     }
 }
 

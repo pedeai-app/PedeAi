@@ -2,6 +2,12 @@ import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import app from '../src/app';
 
+// A sessao e conferida no banco; aqui ela espelha o que o token diz.
+jest.mock('../src/services/sessionService', () => ({
+    __esModule: true,
+    default: { load: async (payload: object) => ({ ...payload, temporaryPassword: false }) },
+}));
+
 const sign = (payload: object) =>
     jwt.sign(payload, process.env.JWT_SECRET as string);
 

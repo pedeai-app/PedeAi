@@ -91,12 +91,17 @@ no topo (padrão de `customerRoutes.ts`).
 
 ## Autenticação e autorização
 
-- Payload do JWT é `{ id, role }`; expira em `1d`. `authMiddleware` popula `req.user`.
-- O id do dono vem **sempre** de `req.user!.id` — **nunca** aceitar `clienteId` vindo do
+- Payload do JWT é `{ id, role, passwordVersion }`; expira em `1d`. Quem assina é o
+  `sessionService`.
+- `authMiddleware` confere o banco a cada requisição: cadastro inativo ou senha trocada
+  depois do token → **401**; senha temporária → **403**. `req.user` leva o `role` do banco.
+  Só `/auth/change-password` e `GET /auth/profile` usam `authAllowingTemporaryPassword`.
+- Quem muda senha grava `passwordChangedAt`.
+- O id do dono vem **sempre** de `req.user!.id` — **nunca** aceitar `customerId` vindo do
   body ou da query. Toda operação de carrinho/pedido do cliente é escopada por ele.
-- Roles: `ADMIN` e `CLIENTE` (enum na coluna `role` de `clientes`).
-- Senha: `Customer` tem `defaultScope` que **exclui** `senha`. Só o login usa
-  `Customer.scope('comSenha')`. Hash com `bcrypt.hash(senha, 10)`.
+- Roles: `ADMIN`, `CUSTOMER` e `CASHIER` (enum na coluna `role` de `clientes`).
+- Senha: `Customer` tem `defaultScope` que **exclui** `password`. Só login e troca de senha
+  usam `Customer.scope('withPassword')`. Hash com `bcrypt.hash(password, 10)`.
 
 ## Validação e erros
 
