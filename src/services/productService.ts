@@ -4,8 +4,15 @@ import { Category } from '../models/Category';
 import { PaginationParams } from '../utils/pagination';
 import { AVAILABLE_FILTER } from './productAvailability';
 import productImageService from './productImageService';
+import { OrderItem } from '../models/OrderItem';
 
 const ALLOWED_FIELDS = ["name", "description", "price", "stock", "imageUrl", "active", "categoryId"] as const;
+
+export class ProductInUseError extends Error {
+    constructor() {
+        super("Este produto já aparece em pedidos e não pode ser excluído. Desative-o para tirá-lo da loja.");
+    }
+}
 
 export interface ProductFilters {
     q?: string;
@@ -113,6 +120,10 @@ class ProductService {
         const product = await Product.findByPk(id);
         if (!product) {
             throw new Error("Produto não encontrado.");
+        }
+        // Nada e apagado do historico. A FK (RESTRICT) garante o mesmo no banco.
+        if (await OrderItem.count({ where: { productId: id } })) {
+            throw new ProductInUseError();
         }
         const oldUrls = [product.imageUrl, product.thumbnailUrl];
         const result = await product.destroy();

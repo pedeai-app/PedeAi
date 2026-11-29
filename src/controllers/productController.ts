@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import productService, { ProductFilters } from "../services/productService";
+import productService, { ProductFilters, ProductInUseError } from '../services/productService';
 import productImageService, { ProductImageError, ImageErrorReason } from "../services/productImageService";
 
 const IMAGE_ERROR_STATUS: Record<ImageErrorReason, number> = {
@@ -123,7 +123,8 @@ class ProductController {
             await productService.deleteProduct(Number(id));
             return res.status(204).send();
         } catch (error: any) {
-            return res.status(404).json({ message: error.message });
+            const status = error instanceof ProductInUseError ? 409 : 404;
+            return res.status(status).json({ message: error.message });
         }
     }
 

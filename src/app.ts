@@ -31,8 +31,11 @@ app.get("/ping", (_req, res) => {
 // Documentacao Swagger em /docs (spec em JSON em /docs.json). Montada antes do
 // helmet global porque a Swagger UI usa scripts/estilos inline que a CSP
 // estrita do helmet bloquearia.
-app.get("/docs.json", (_req, res) => res.json(swaggerSpec));
-app.use("/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+// So fora de producao: publica, ela entrega o mapa das rotas, inclusive as de admin.
+if (process.env.NODE_ENV !== "production") {
+    app.get("/docs.json", (_req, res) => res.json(swaggerSpec));
+    app.use("/docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
+}
 
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));

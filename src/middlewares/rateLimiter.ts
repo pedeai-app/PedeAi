@@ -27,10 +27,14 @@ function visitorKey(req: Request): string {
 }
 
 // Limitador geral da API: protege contra abuso/scraping sem atrapalhar
-// o uso normal. Janela de 15 minutos.
+// o uso normal. Janela de 15 minutos. A folga e para o Wi-Fi da loja, onde
+// clientes e lojista dividem o mesmo IP, e para o lojista fotografando o catalogo
+// (cada foto sao umas tres requisicoes).
+export const GENERAL_LIMIT = 600;
+
 export const apiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 100,
+    limit: GENERAL_LIMIT,
     keyGenerator: visitorKey,
     standardHeaders: true,
     legacyHeaders: false,

@@ -4,6 +4,28 @@ import { Product } from "../models/Product";
 import { Category } from "../models/Category";
 import { isProductAvailable } from "./productAvailability";
 
+export class CartItemNotFoundError extends Error {
+    constructor() {
+        super("Item não encontrado.");
+    }
+}
+
+// O carrinho vale o preco de hoje. O gravado no item e o de quando ele entrou e
+// serve so para avisar o cliente da mudanca; a leitura nao escreve nada.
+function withCurrentPrices(cart: Cart) {
+    const json = cart.toJSON();
+
+    return {
+        ...json,
+        items: (json.items ?? []).map((item: any) => {
+            const current = item.product?.price ?? item.unitPrice;
+            return Number(current) === Number(item.unitPrice)
+                ? item
+                : { ...item, unitPrice: current, previousUnitPrice: item.unitPrice };
+        }),
+    };
+}
+
 class CartService {
 
     async addProduct(
@@ -47,7 +69,14 @@ class CartService {
         });
 
         if (existingItem) {
+            // O estoque vale para o total no carrinho, nao so para o que chega agora.
+            if (product.stock < existingItem.quantity + quantity) {
+                throw new Error(`Estoque insuficiente. Você já tem ${existingItem.quantity} no carrinho.`);
+            }
+
             existingItem.quantity += quantity;
+            // Quem adiciona de novo esta vendo o preco de hoje.
+            existingItem.unitPrice = product.price;
 
             await existingItem.save();
 
@@ -67,18 +96,46 @@ async getCart(customerId: number) {
 
             const cart = await Cart.findOne({
                 where: { customerId },
-                include: [{ 
+                include: [{
                     model: CartItem,
                     include: [Product]
-                }]
+                }],
+                // Sem ordem explicita, o Postgres muda a linha de lugar apos um update.
+                order: [[{ model: CartItem, as: "items" }, "id", "ASC"]],
             });
 
             if (!cart) {
                 throw new Error("Carrinho não encontrado");
             }
 
-            return cart;
+            return withCurrentPrices(cart);
         }
+
+async updateQuantity(customerId: number, itemId: number, quantity: number) {
+    const cart = await Cart.findOne({ where: { customerId } });
+    const item = cart
+        ? await CartItem.findOne({ where: { id: itemId, cartId: cart.id } })
+        : null;
+
+    if (!item) {
+        throw new CartItemNotFoundError();
+    }
+
+    const product = await Product.findByPk(item.productId, { include: [{ model: Category }] });
+
+    if (!product || !isProductAvailable(product, product.category)) {
+        throw new Error("Este produto não está disponível no momento.");
+    }
+
+    // Diminuir e sempre permitido: e como o cliente se ajusta a um estoque que caiu.
+    if (quantity > item.quantity && product.stock < quantity) {
+        throw new Error("Estoque insuficiente");
+    }
+
+    item.quantity = quantity;
+    await item.save();
+    return item;
+}
 
 async removeProduct(customerId: number, itemId: number) {
     const cart = await Cart.findOne({ where: { customerId } });

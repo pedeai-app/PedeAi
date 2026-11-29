@@ -77,7 +77,8 @@ class OrderService {
                     throw new Error(`Estoque insuficiente para o produto "${product.name}".`);
                 }
 
-                totalAmount += Number(item.unitPrice) * item.quantity;
+                // Preco de hoje, nao o de quando o item entrou no carrinho.
+                totalAmount += Number(product.price) * item.quantity;
                 stockUpdates.push({ product, quantity: item.quantity });
             }
 
@@ -99,11 +100,11 @@ class OrderService {
             );
 
             await OrderItem.bulkCreate(
-                items.map((item) => ({
+                stockUpdates.map(({ product, quantity }) => ({
                     orderId: order.id,
-                    productId: item.productId,
-                    quantity: item.quantity,
-                    unitPrice: item.unitPrice,
+                    productId: product.id,
+                    quantity,
+                    unitPrice: product.price,
                 })),
                 { transaction }
             );
@@ -141,7 +142,7 @@ class OrderService {
             ],
             limit,
             offset,
-            order: [["id", "ASC"]],
+            order: [["id", "DESC"]],
             distinct: true,
         });
     }
@@ -169,7 +170,7 @@ class OrderService {
             include: [{ model: OrderItem, include: [Product] }],
             limit,
             offset,
-            order: [["id", "ASC"]],
+            order: [["id", "DESC"]],
             distinct: true,
         });
     }
@@ -180,15 +181,46 @@ class OrderService {
             throw new Error("Status inválido");
         }
 
-        const order = await Order.findByPk(orderId);
+        return await sequelize.transaction(async (transaction) => {
+            // Trava o pedido: dois cancelamentos ao mesmo tempo devolveriam o
+            // estoque duas vezes.
+            const order = await Order.findByPk(orderId, {
+                transaction,
+                lock: Transaction.LOCK.UPDATE,
+            });
 
-        if (!order) {
-            throw new Error("Pedido não encontrado");
+            if (!order) {
+                throw new Error("Pedido não encontrado");
+            }
+
+            if (order.status === OrderStatus.CANCELLED && status !== OrderStatus.CANCELLED) {
+                throw new Error("Pedido cancelado não pode ser reaberto.");
+            }
+
+            if (status === OrderStatus.CANCELLED && order.status !== OrderStatus.CANCELLED) {
+                await this.restock(order.id, transaction);
+            }
+
+            order.status = status as OrderStatus;
+            await order.save({ transaction });
+            return order;
+        });
+    }
+
+    private async restock(orderId: number, transaction: Transaction) {
+        const items = await OrderItem.findAll({
+            where: { orderId },
+            order: [["productId", "ASC"]],
+            transaction,
+        });
+
+        for (const item of items) {
+            await Product.increment("stock", {
+                by: item.quantity,
+                where: { id: item.productId },
+                transaction,
+            });
         }
-
-        order.status = status as OrderStatus;
-        await order.save();
-        return order;
     }
 
 }
