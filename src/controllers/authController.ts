@@ -88,7 +88,7 @@ class AuthController {
 
     async updateProfile (req: Request, res: Response) {
         try {
-            const { name, phone, address } = req.body;
+            const { name, phone, address } = req.body ?? {};
 
             // O dono vem do token, nunca do corpo.
             const customer = await authService.updateProfile(req.user!.id, { name, phone, address });

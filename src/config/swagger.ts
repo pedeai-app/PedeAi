@@ -330,6 +330,8 @@ export const swaggerSpec = {
                             id: { type: "integer", example: 1 },
                             name: { type: "string", example: "Admin" },
                             email: { type: "string", example: "admin@pedeai.com" },
+                            phone: { type: "string", example: "41999999999" },
+                            address: { type: "string", example: "Rua A, 100" },
                             role: { type: "string", example: "ADMIN" },
                             temporaryPassword: {
                                 type: "boolean",

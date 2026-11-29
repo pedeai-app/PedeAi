@@ -70,6 +70,27 @@ describe('Sessao e perfil (com banco)', () => {
         expect((await request(app).put('/auth/profile').set(auth(token)).send({ name: 'Outro Nome' })).status).toBe(403);
     });
 
+    it('libera as rotas depois de trocar a senha temporaria', async () => {
+        const customer = await createCustomer({ temporaryPassword: true });
+
+        const res = await request(app).post('/auth/change-password').set(auth(tokenFor(customer)))
+            .send({ currentPassword: DEFAULT_PASSWORD, newPassword: 'outrasenha1' });
+        const cart = await request(app).post('/orders/checkout').set(auth(res.body.token)).send({});
+
+        expect(res.status).toBe(200);
+        // 400 e o carrinho vazio: a barreira da senha ficou para tras.
+        expect(cart.status).toBe(400);
+    });
+
+    it('aceita um PUT de perfil sem corpo sem alterar nada', async () => {
+        const customer = await createCustomer();
+
+        const res = await request(app).put('/auth/profile').set(auth(tokenFor(customer)));
+
+        expect(res.status).toBe(200);
+        expect(res.body.customer.name).toBe(customer.name);
+    });
+
     it('edita so o proprio cadastro, sem aceitar papel, email ou id', async () => {
         const customer = await createCustomer();
         const outro = await createCustomer();
