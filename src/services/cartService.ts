@@ -135,7 +135,7 @@ async updateQuantity(customerId: number, itemId: number, quantity: number) {
 
     item.quantity = quantity;
     await item.save();
-    // Mesmo formato do GET /cart: a tela pode trocar a linha pela resposta.
+    // Precos como no GET /cart. O produto nao vem junto: a tela mantem o que tem.
     return withCurrentPrice(item.toJSON(), product.price);
 }
 
