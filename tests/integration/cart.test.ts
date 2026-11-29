@@ -92,6 +92,27 @@ describe('Carrinho (com banco)', () => {
         expect(res.body.items[0].previousUnitPrice).toBeUndefined();
     });
 
+    it('responde a troca de quantidade com o preco atual', async () => {
+        const { product, item, headers } = await cenario();
+        await product.update({ price: 8.49 });
+
+        const res = await request(app).put(`/cart/item/${item.id}`).set(headers).send({ quantity: 3 });
+
+        expect(Number(res.body.unitPrice)).toBe(8.49);
+        expect(Number(res.body.previousUnitPrice)).toBe(7.99);
+    });
+
+    it('soma quantidade enviada como texto', async () => {
+        const { product, item, headers } = await cenario(50, 4);
+
+        const res = await request(app).post('/cart/add').set(headers)
+            .send({ productId: String(product.id), quantity: '2' });
+
+        expect(res.status).toBe(201);
+        await item.reload();
+        expect(item.quantity).toBe(6);
+    });
+
     it('fecha o pedido com o preco atual', async () => {
         const { product, headers } = await cenario();
         await product.update({ price: 8.49 });

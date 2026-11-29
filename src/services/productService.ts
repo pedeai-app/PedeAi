@@ -1,4 +1,4 @@
-import { Op, WhereOptions } from 'sequelize';
+import { ForeignKeyConstraintError, Op, WhereOptions } from 'sequelize';
 import { Product } from '../models/Product';
 import { Category } from '../models/Category';
 import { PaginationParams } from '../utils/pagination';
@@ -126,7 +126,10 @@ class ProductService {
             throw new ProductInUseError();
         }
         const oldUrls = [product.imageUrl, product.thumbnailUrl];
-        const result = await product.destroy();
+        // Um pedido pode fechar entre a contagem e o destroy: quem recusa e a FK.
+        const result = await product.destroy().catch((error) => {
+            throw error instanceof ForeignKeyConstraintError ? new ProductInUseError() : error;
+        });
         await productImageService.deleteFiles(oldUrls);
         return result;
     }

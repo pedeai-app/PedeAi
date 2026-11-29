@@ -12,17 +12,18 @@ export class CartItemNotFoundError extends Error {
 
 // O carrinho vale o preco de hoje. O gravado no item e o de quando ele entrou e
 // serve so para avisar o cliente da mudanca; a leitura nao escreve nada.
+function withCurrentPrice(item: any, current: number = item.unitPrice) {
+    return Number(current) === Number(item.unitPrice)
+        ? item
+        : { ...item, unitPrice: current, previousUnitPrice: item.unitPrice };
+}
+
 function withCurrentPrices(cart: Cart) {
     const json = cart.toJSON();
 
     return {
         ...json,
-        items: (json.items ?? []).map((item: any) => {
-            const current = item.product?.price ?? item.unitPrice;
-            return Number(current) === Number(item.unitPrice)
-                ? item
-                : { ...item, unitPrice: current, previousUnitPrice: item.unitPrice };
-        }),
+        items: (json.items ?? []).map((item: any) => withCurrentPrice(item, item.product?.price)),
     };
 }
 
@@ -134,7 +135,8 @@ async updateQuantity(customerId: number, itemId: number, quantity: number) {
 
     item.quantity = quantity;
     await item.save();
-    return item;
+    // Mesmo formato do GET /cart: a tela pode trocar a linha pela resposta.
+    return withCurrentPrice(item.toJSON(), product.price);
 }
 
 async removeProduct(customerId: number, itemId: number) {
