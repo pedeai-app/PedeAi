@@ -1,5 +1,5 @@
 import { Request, Response } from 'express';
-import cartService from '../services/cartService';
+import cartService, { CartItemNotFoundError } from '../services/cartService';
 
 class CartController {
 
@@ -31,6 +31,26 @@ class CartController {
         } catch (error: any) {
 
             return res.status(404).json({ message: error.message });
+        }
+    }
+
+    async updateQuantity(req: Request, res: Response) {
+        try {
+            const customerId = req.user!.id;
+            const { itemId } = req.params;
+            const { quantity } = req.body;
+
+            const item = await cartService.updateQuantity(
+                Number(customerId),
+                Number(itemId),
+                Number(quantity)
+            );
+
+            return res.json(item);
+
+        } catch (error: any) {
+            const status = error instanceof CartItemNotFoundError ? 404 : 400;
+            return res.status(status).json({ message: error.message });
         }
     }
 

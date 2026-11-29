@@ -937,6 +937,25 @@ export const swaggerSpec = {
             },
         },
         "/cart/item/{itemId}": {
+            put: {
+                tags: ["Carrinho"],
+                summary: "Altera a quantidade de um item do carrinho",
+                security: bearerAuth,
+                parameters: [
+                    { name: "itemId", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
+                ],
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: { type: "object", required: ["quantity"], properties: { quantity: { type: "integer", minimum: 1 } } } } },
+                },
+                responses: {
+                    "200": { description: "Item atualizado", content: { "application/json": { schema: { $ref: "#/components/schemas/OrderItem" } } } },
+                    "400": { description: "Erro de negocio (ex: estoque)", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "404": { description: "Item nao encontrado", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
             delete: {
                 tags: ["Carrinho"],
                 summary: "Remove um item do carrinho",

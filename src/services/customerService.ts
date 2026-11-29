@@ -38,7 +38,7 @@ async listCustomers({ limit, offset }: PaginationParams, filters: CustomerFilter
         where,
         limit,
         offset,
-        order: [["id", "ASC"]],
+        order: [["id", "DESC"]],
     });
 }
 
