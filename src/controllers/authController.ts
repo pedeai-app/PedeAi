@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import authService from "../services/authService";
+import authService, { CustomerNotFoundError } from "../services/authService";
 
 class AuthController { 
 
@@ -76,26 +76,27 @@ class AuthController {
         }
     }
 
+    // Sem catch generico: falha inesperada vai para o errorHandler (500), sem vazar detalhe.
     async profile (req: Request, res: Response) {
-
         try {
             const customer = await authService.getProfile(req.user!.id);
             return res.json({ customer });
-        } catch (error: any) {
+        } catch (error) {
+            if (!(error instanceof CustomerNotFoundError)) throw error;
             return res.status(404).json({ message: error.message });
         }
     }
 
     async updateProfile (req: Request, res: Response) {
-        try {
-            const { name, phone, address } = req.body ?? {};
+        const { name, phone, address } = req.body ?? {};
 
+        try {
             // O dono vem do token, nunca do corpo.
             const customer = await authService.updateProfile(req.user!.id, { name, phone, address });
-
             return res.json({ customer });
-        } catch (error: any) {
-            return res.status(400).json({ message: error.message });
+        } catch (error) {
+            if (!(error instanceof CustomerNotFoundError)) throw error;
+            return res.status(404).json({ message: error.message });
         }
     }
 }

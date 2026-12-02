@@ -520,7 +520,11 @@ export const swaggerSpec = {
                 responses: {
                     "200": { description: "{ customer } atualizado" },
                     "401": { $ref: "#/components/responses/Unauthorized" },
-                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "403": {
+                        description: "Senha temporaria pendente de troca",
+                        content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+                    },
+                    "404": { $ref: "#/components/responses/NotFound" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },

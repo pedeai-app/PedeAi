@@ -1,5 +1,6 @@
 import request from 'supertest';
 import app from '../../src/app';
+import authService from '../../src/services/authService';
 import { AuditLog } from '../../src/models/AuditLog';
 import { CustomerStatus } from '../../src/enum/CustomerStatus';
 import { Role } from '../../src/enum/Role';
@@ -115,6 +116,37 @@ describe('Sessao e perfil (com banco)', () => {
         const res = await request(app).put('/auth/profile').set(auth(tokenFor(customer))).send(body);
 
         expect(res.status).toBe(422);
+    });
+
+    it('devolve o cadastro no envelope customer, sem senha nem cpf', async () => {
+        const customer = await createCustomer();
+
+        const res = await profile(tokenFor(customer));
+
+        expect(res.body).toEqual({
+            customer: {
+                id: customer.id,
+                name: customer.name,
+                email: customer.email,
+                phone: customer.phone,
+                address: customer.address,
+                role: Role.CUSTOMER,
+                temporaryPassword: false,
+            },
+        });
+    });
+
+    it('responde 500 sem detalhe interno quando o perfil falha por dentro', async () => {
+        const customer = await createCustomer();
+        const log = jest.spyOn(console, 'error').mockImplementation(() => {});
+        const failure = jest.spyOn(authService, 'updateProfile').mockRejectedValue(new Error('detalhe do banco'));
+
+        const res = await request(app).put('/auth/profile').set(auth(tokenFor(customer))).send({ name: 'Outro Nome' });
+        failure.mockRestore();
+        log.mockRestore();
+
+        expect(res.status).toBe(500);
+        expect(JSON.stringify(res.body)).not.toContain('detalhe do banco');
     });
 
     it('nao deixa o admin desativar a propria conta', async () => {

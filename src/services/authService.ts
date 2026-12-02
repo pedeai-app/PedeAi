@@ -38,6 +38,12 @@ function toProfile(customer: Customer) {
     };
 }
 
+export class CustomerNotFoundError extends Error {
+    constructor() {
+        super('Cliente nao encontrado.');
+    }
+}
+
 class AuthService {
 
     async register(
@@ -140,7 +146,7 @@ class AuthService {
         const customer = await Customer.findByPk(customerId);
 
         if (!customer){
-            throw new Error('Cliente nao encontrado.');
+            throw new CustomerNotFoundError();
         }
 
         return toProfile(customer);
@@ -152,7 +158,7 @@ class AuthService {
             const customer = await Customer.findByPk(customerId, { transaction });
 
             if (!customer){
-                throw new Error('Cliente nao encontrado.');
+                throw new CustomerNotFoundError();
             }
 
             const changes: Record<string, { from: string; to: string }> = {};
