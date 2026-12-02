@@ -330,6 +330,8 @@ export const swaggerSpec = {
                             id: { type: "integer", example: 1 },
                             name: { type: "string", example: "Admin" },
                             email: { type: "string", example: "admin@pedeai.com" },
+                            phone: { type: "string", example: "41999999999" },
+                            address: { type: "string", example: "Rua A, 100" },
                             role: { type: "string", example: "ADMIN" },
                             temporaryPassword: {
                                 type: "boolean",
@@ -469,7 +471,7 @@ export const swaggerSpec = {
                         "application/json": {
                             schema: {
                                 type: "object",
-                                required: ["senhaAtual", "novaSenha"],
+                                required: ["currentPassword", "newPassword"],
                                 properties: {
                                     currentPassword: { type: "string", example: "Tmp7kQx2pR" },
                                     newPassword: { type: "string", minLength: 6, example: "novasenha123" },
@@ -479,7 +481,7 @@ export const swaggerSpec = {
                     },
                 },
                 responses: {
-                    "200": { description: "Senha alterada", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                    "200": { description: "{ message, token }: o token anterior deixa de valer" },
                     "400": { description: "Senha atual incorreta ou nova senha igual a atual", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
@@ -489,23 +491,41 @@ export const swaggerSpec = {
         "/auth/profile": {
             get: {
                 tags: ["Auth"],
-                summary: "Retorna os dados do token do usuario autenticado",
+                summary: "Retorna o cadastro de quem esta autenticado",
                 security: bearerAuth,
                 responses: {
-                    "200": { description: "Dados do usuario autenticado" },
+                    "200": { description: "{ customer: { id, name, email, phone, address, role, temporaryPassword } }" },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                 },
             },
-        },
-        "/auth/admin": {
-            get: {
+            put: {
                 tags: ["Auth"],
-                summary: "Rota de exemplo restrita a ADMIN",
+                summary: "Altera nome, telefone e endereco do proprio cadastro",
                 security: bearerAuth,
+                requestBody: {
+                    required: true,
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                properties: {
+                                    name: { type: "string", minLength: 3, maxLength: 150 },
+                                    phone: { type: "string", example: "41999999999" },
+                                    address: { type: "string", maxLength: 255 },
+                                },
+                            },
+                        },
+                    },
+                },
                 responses: {
-                    "200": { description: "Area administrativa" },
+                    "200": { description: "{ customer } atualizado" },
                     "401": { $ref: "#/components/responses/Unauthorized" },
-                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "403": {
+                        description: "Senha temporaria pendente de troca",
+                        content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+                    },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
         },

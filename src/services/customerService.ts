@@ -91,6 +91,8 @@ async resetPassword(id: number) {
 
     customer.password = await bcrypt.hash(temporaryPassword, 10);
     customer.temporaryPassword = true;
+    // Quem estava logado com a senha antiga cai na hora.
+    customer.passwordChangedAt = new Date();
     await customer.save();
 
     // Unica vez que o texto puro existe fora do navegador do lojista: nao e
@@ -102,7 +104,13 @@ async resetPassword(id: number) {
 // entao um destroy() levaria o historico de vendas do cliente junto — e a nota
 // e dado fiscal, que a loja precisa guardar mesmo depois de o cadastro sair do
 // ar. Desativar tira o acesso e some da listagem, que e o efeito pretendido.
-async deactivateCustomer(id: number) {
+async deactivateCustomer(id: number, adminId: number) {
+
+    // Quem chama e um ADMIN ativo: barrar a propria conta tambem garante que
+    // sempre sobra um.
+    if (id === adminId) {
+        throw new AccessError("FORBIDDEN", "Você não pode desativar a própria conta.");
+    }
 
     const customer = await Customer.findByPk(id);
 
