@@ -309,7 +309,7 @@ export const swaggerSpec = {
                     phone: { type: "string", pattern: "^\\d{10,11}$", example: "11999998888" },
                     address: { type: "string", example: "Rua A, 100" },
                     email: { type: "string", format: "email", example: "maria@email.com" },
-                    password: { type: "string", minLength: 6, example: "senha123" },
+                    password: { type: "string", minLength: 8, example: "senha123" },
                 },
             },
             LoginInput: {
@@ -474,7 +474,7 @@ export const swaggerSpec = {
                                 required: ["currentPassword", "newPassword"],
                                 properties: {
                                     currentPassword: { type: "string", example: "Tmp7kQx2pR" },
-                                    newPassword: { type: "string", minLength: 6, example: "novasenha123" },
+                                    newPassword: { type: "string", minLength: 8, example: "novasenha123" },
                                 },
                             },
                         },

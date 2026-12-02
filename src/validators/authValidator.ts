@@ -1,5 +1,9 @@
 import { body } from "express-validator";
 
+// Vale para senha nova. O login nao confere tamanho: quem ja tem uma senha menor continua entrando.
+const MIN_PASSWORD_LENGTH = 8;
+const PASSWORD_TOO_SHORT = `A senha deve ter no mínimo ${MIN_PASSWORD_LENGTH} caracteres.`;
+
 export const registerValidator = [
     body("name")
         .trim()
@@ -30,7 +34,7 @@ export const registerValidator = [
 
     body("password")
         .notEmpty().withMessage("A senha é obrigatória.")
-        .isLength({ min: 6 }).withMessage("A senha deve ter no mínimo 6 caracteres."),
+        .isLength({ min: MIN_PASSWORD_LENGTH }).withMessage(PASSWORD_TOO_SHORT),
 ];
 
 export const changePasswordValidator = [
@@ -39,7 +43,7 @@ export const changePasswordValidator = [
 
     body("newPassword")
         .notEmpty().withMessage("A nova senha é obrigatória.")
-        .isLength({ min: 6 }).withMessage("A senha deve ter no mínimo 6 caracteres."),
+        .isLength({ min: MIN_PASSWORD_LENGTH }).withMessage(PASSWORD_TOO_SHORT),
 ];
 
 // Mesmas regras do cadastro; todos opcionais, mas o que vier nao pode ser vazio.

@@ -19,6 +19,10 @@ async function recordLogin(entry: AuditEntry) {
     }
 }
 
+// Comparado quando o email nao existe, para a recusa demorar o mesmo que a de senha
+// errada. Mesmo custo (10) dos hashes de verdade.
+const DUMMY_HASH = bcrypt.hashSync("conta-que-nao-existe", 10);
+
 const PROFILE_FIELDS = ["name", "phone", "address"] as const;
 
 export type ProfileData = Partial<Record<(typeof PROFILE_FIELDS)[number], string>>;
@@ -112,6 +116,10 @@ class AuthService {
             where: { email }
         });
 
+        // Compara antes de qualquer recusa: o tempo de resposta nao pode dizer se o
+        // email existe nem se a conta esta desativada.
+        const validPassword = await bcrypt.compare(password, customer?.password ?? DUMMY_HASH);
+
         if (!customer){
             await recordLogin({ action: AuditAction.LOGIN_FAILED });
             throw new Error('Credenciais invalidas.');
@@ -123,11 +131,6 @@ class AuthService {
             await recordLogin({ action: AuditAction.LOGIN_DENIED_INACTIVE, userId: customer.id });
             throw new Error('Credenciais invalidas.');
         }
-
-        const validPassword = await bcrypt.compare(
-            password,
-            customer.password
-        );
 
         if (!validPassword){
             await recordLogin({ action: AuditAction.LOGIN_FAILED, userId: customer.id });
