@@ -38,6 +38,10 @@ export interface Quote {
     reason: QuoteReason | null;
 }
 
+export type Route =
+    | { distanceKm: number; failure: null }
+    | { distanceKm: null; failure: 'ADDRESS_NOT_FOUND' | 'PROVIDER_UNAVAILABLE' };
+
 export class RoutingUnavailableError extends Error {
     constructor() {
         super('Não foi possível consultar o mapa agora.');
@@ -95,6 +99,32 @@ class DeliveryService {
 
     async quote({ subtotal, address, coords }: QuoteInput): Promise<Quote> {
         const config = await this.getConfig();
+        // Sem chance de entrega, nem consulta o mapa: cada chamada gasta cota.
+        const worthMeasuring = config?.active && subtotal >= config.minOrderAmount;
+        const route = worthMeasuring ? await this.measure(config, address, coords) : null;
+
+        return this.price(config, subtotal, route);
+    }
+
+    // Distancia ate o destino. Nao lanca: falha do mapa vira motivo, e o frete fica a combinar.
+    // O endereco manda: coordenada do cliente so vale quando nao ha endereco.
+    async measure(config: DeliveryConfigData, address?: DeliveryAddress, coords?: Coordinates): Promise<Route> {
+        try {
+            const destination = address ? await this.provider.geocode(address) : coords ?? null;
+            const origin = { latitude: config.originLatitude, longitude: config.originLongitude };
+            const distanceKm = destination ? await this.provider.distanceKm(origin, destination) : null;
+
+            return distanceKm === null
+                ? { distanceKm: null, failure: 'ADDRESS_NOT_FOUND' }
+                : { distanceKm, failure: null };
+        } catch (error) {
+            console.error('Falha ao calcular a rota:', (error as Error).message);
+            return { distanceKm: null, failure: 'PROVIDER_UNAVAILABLE' };
+        }
+    }
+
+    // Regra do frete sobre uma rota ja medida; sem acesso a rede nem ao banco.
+    price(config: DeliveryConfigData | null, subtotal: number, route: Route | null): Quote {
         const quote: Quote = {
             eligible: false,
             minOrderAmount: config?.minOrderAmount ?? null,
@@ -120,20 +150,10 @@ class DeliveryService {
         const toBeAgreed = (reason: QuoteReason): Quote =>
             ({ ...quote, eligible: true, fallbackToWhatsapp: true, reason });
 
-        let distanceKm: number | null;
-        try {
-            // O endereco manda: coordenada do cliente so vale quando nao ha endereco.
-            const destination = address ? await this.provider.geocode(address) : coords!;
-            const origin = { latitude: config.originLatitude, longitude: config.originLongitude };
-            distanceKm = destination ? await this.provider.distanceKm(origin, destination) : null;
-        } catch (error) {
-            console.error('Falha ao calcular a rota:', (error as Error).message);
-            return toBeAgreed('PROVIDER_UNAVAILABLE');
+        if (!route || route.distanceKm === null) {
+            return toBeAgreed(route?.failure ?? 'ADDRESS_NOT_FOUND');
         }
-
-        if (distanceKm === null) {
-            return toBeAgreed('ADDRESS_NOT_FOUND');
-        }
+        const { distanceKm } = route;
         if (config.maxRadiusKm !== null && distanceKm > config.maxRadiusKm) {
             return { ...quote, distanceKm, reason: 'OUT_OF_RANGE' };
         }

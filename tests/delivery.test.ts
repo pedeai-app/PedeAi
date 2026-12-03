@@ -100,7 +100,7 @@ describe('Entrada da entrega', () => {
         ['rua em lista', { subtotal: 50, address: { ...address, street: ['a', 'b'] } }],
         ['CEP numerico', { subtotal: 50, address: { ...address, zipCode: 80010000 } }],
         ['bairro numerico', { subtotal: 50, address: { ...address, neighborhood: 123 } }],
-    ])('recusa %s com mensagem em portugues', async (_caso, body) => {
+    ])('recusa %s com mensagem em portugues', async (_case, body) => {
         const res = await request(app).post('/delivery/quote').send(body);
 
         expect(res.status).toBe(422);
