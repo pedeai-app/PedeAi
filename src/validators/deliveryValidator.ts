@@ -1,6 +1,8 @@
 import { body, ValidationChain } from 'express-validator';
 
 const MAX_MONEY = 99_999_999;
+// Maior valor de uma coluna INTEGER do Postgres: acima disso o banco estoura.
+export const MAX_ID = 2_147_483_647;
 
 // O express-validator valida array item a item e deixa o array passar: [1, 2] viraria
 // subtotal e [] nem seria conferido. Todo campo simples recusa array antes das regras.
@@ -53,8 +55,10 @@ const addressText = (prefix: string | null, field: string, label: string, max: n
         .trim()
         .isLength({ min: 1, max }).withMessage(`${label} deve ter entre 1 e ${max} caracteres.`);
 
+// Opcional aceita ausente, null e texto vazio; 'falsy' pularia tambem 0 e false,
+// que chegariam ao banco como texto.
 export const optionalText = (path: string, label: string, max: number) =>
-    single(body(path).optional({ values: 'falsy' }), `${label} deve ser um texto.`)
+    single(body(path).optional({ values: 'null' }), `${label} deve ser um texto.`)
         .isString().withMessage(`${label} deve ser um texto.`).bail()
         .trim().isLength({ max }).withMessage(`${label} deve ter até ${max} caracteres.`);
 
@@ -69,15 +73,16 @@ export const addressRules = (prefix: string | null) => [
     addressText(prefix, 'state', 'O estado', 2),
     optionalText(at(prefix, 'complement'), 'O complemento', 100),
     optionalText(at(prefix, 'neighborhood'), 'O bairro', 100),
-    single(body(at(prefix, 'zipCode')).optional({ values: 'falsy' }), 'O CEP deve ter 8 dígitos.')
+    single(body(at(prefix, 'zipCode')).optional({ values: 'null' }), 'O CEP deve ter 8 dígitos.')
         .isString().withMessage('O CEP deve ter 8 dígitos.').bail()
-        .matches(/^\d{8}$/).withMessage('O CEP deve ter 8 dígitos.'),
+        // Vazio vale como "sem CEP" (campo deixado em branco no formulario).
+        .matches(/^(\d{8})?$/).withMessage('O CEP deve ter 8 dígitos.'),
 ];
 
 // Endereco salvo escolhido na cotacao ou no pedido; exige login (conferido no controller).
 export const addressIdRule = () =>
     single(body('addressId').optional({ values: 'null' }), 'O endereço salvo é inválido.')
-        .isInt({ min: 1 }).withMessage('O endereço salvo é inválido.')
+        .isInt({ min: 1, max: MAX_ID }).withMessage('O endereço salvo é inválido.')
         .toInt();
 
 const coordinate = (field: string, label: string, limit: number) =>

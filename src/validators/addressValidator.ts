@@ -1,5 +1,5 @@
 import { body, param } from 'express-validator';
-import { addressRules, optionalText } from './deliveryValidator';
+import { addressRules, MAX_ID, optionalText } from './deliveryValidator';
 import { ADDRESS_TOO_LONG, fitsAddressColumn } from '../utils/formatAddress';
 
 const coordinate = (field: string, label: string, limit: number) =>
@@ -16,7 +16,7 @@ const coordinatesTogether = body().custom((value) => {
 }).withMessage('Envie latitude e longitude juntas.');
 
 export const addressIdParamValidator = [
-    param('addressId').isInt({ min: 1 }).withMessage('O id do endereço deve ser um número inteiro válido.'),
+    param('addressId').isInt({ min: 1, max: MAX_ID }).withMessage('O id do endereço deve ser um número inteiro válido.'),
 ];
 
 export const saveAddressValidator = [

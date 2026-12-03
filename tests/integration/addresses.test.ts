@@ -63,6 +63,42 @@ describe('Enderecos do cliente (com banco)', () => {
         expect((await CustomerAddress.findByPk(second.id))!.isPrimary).toBe(false);
     });
 
+    it('marcar de novo o que ja e principal nao apaga o principal', async () => {
+        const first = (await save(home)).body;
+        await save({ ...home, label: 'Trabalho' });
+
+        expect((await request(app).patch(`/addresses/${first.id}/primary`).set(auth())).status).toBe(200);
+
+        const primaries = await CustomerAddress.count({ where: { customerId: customer.id, isPrimary: true } });
+        expect(primaries).toBe(1);
+        expect((await CustomerAddress.findByPk(first.id))!.isPrimary).toBe(true);
+    });
+
+    it('cadastros simultaneos respeitam o limite e o principal unico', async () => {
+        const results = await Promise.all(
+            Array.from({ length: MAX_ADDRESSES + 2 }, (_, i) => save({ ...home, number: String(i) })),
+        );
+
+        expect(results.filter((r) => r.status === 201)).toHaveLength(MAX_ADDRESSES);
+        expect(results.filter((r) => r.status === 400)).toHaveLength(2);
+        expect(await CustomerAddress.count({ where: { customerId: customer.id, isPrimary: true } })).toBe(1);
+    });
+
+    it('recusa numero em campo de texto e id grande demais', async () => {
+        expect((await save({ ...home, zipCode: 0 })).status).toBe(422);
+        expect((await save({ ...home, complement: 0 })).status).toBe(422);
+        expect((await save({ ...home, label: false })).status).toBe(422);
+        expect((await request(app).put('/addresses/99999999999').set(auth()).send(home)).status).toBe(422);
+        // Em branco continua valendo como ausente.
+        expect((await save({ ...home, zipCode: '', complement: '' })).body).toMatchObject({ zipCode: null, complement: null });
+    });
+
+    it('senha temporaria bloqueia os enderecos', async () => {
+        const locked = await createCustomer({ temporaryPassword: true });
+
+        expect((await request(app).get('/addresses').set(auth(locked))).status).toBe(403);
+    });
+
     it('endereco de outra pessoa responde 404 em tudo', async () => {
         const other = await createCustomer();
         const theirs = (await save(home, other)).body;
@@ -131,6 +167,25 @@ describe('Enderecos do cliente (com banco)', () => {
             expect((await quote({ subtotal: 50, addressId: theirs.id })).status).toBe(401);
             expect((await quote({ subtotal: 50, addressId: theirs.id }, auth())).status).toBe(404);
             expect(geocode).not.toHaveBeenCalled();
+        });
+
+        it('na cotacao com token, senha temporaria bloqueia', async () => {
+            const locked = await createCustomer({ temporaryPassword: true });
+
+            expect((await quote({ subtotal: 50, addressId: 1 }, auth(locked))).status).toBe(403);
+        });
+
+        it('no pedido, o endereco salvo manda e a coordenada salva nao substitui a rua', async () => {
+            const saved = (await save({ ...home, latitude: -25.0, longitude: -49.0 })).body;
+            await createCartWith(customer, await createProduct({ price: 20, stock: 10 }), 2);
+            const typed = { street: 'Outra Rua', number: '1', city: 'Curitiba', state: 'PR' };
+
+            const res = await request(app).post('/orders/checkout').set(auth())
+                .send({ addressId: saved.id, deliveryAddress: typed });
+
+            expect(res.status).toBe(201);
+            expect(res.body.deliveryAddress).toContain('Rua das Flores, 123');
+            expect(geocode.mock.calls[0][0]).toMatchObject({ street: 'Rua das Flores', number: '123' });
         });
 
         it('fecha o pedido no endereco salvo e recusa o de outra pessoa', async () => {
