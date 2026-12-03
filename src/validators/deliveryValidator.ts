@@ -1,20 +1,24 @@
-import { body } from 'express-validator';
+import { body, ValidationChain } from 'express-validator';
 
 const MAX_MONEY = 99_999_999;
 
+// O express-validator valida array item a item e deixa o array passar: [1, 2] viraria
+// subtotal e [] nem seria conferido. Todo campo simples recusa array antes das regras.
+const single = (chain: ValidationChain, message: string) =>
+    chain.not().isArray().withMessage(message).bail();
+
 const number = (field: string, label: string, min: number, max: number) =>
-    body(field)
+    single(body(field), `${label} deve ser um único número.`)
         .isFloat({ min, max }).withMessage(`${label} deve ser um número entre ${min} e ${max}.`)
         .toFloat();
 
 const optionalNumber = (field: string, label: string, min: number, max: number) =>
-    body(field)
-        .optional({ values: 'null' })
+    single(body(field).optional({ values: 'null' }), `${label} deve ser um único número.`)
         .isFloat({ min, max }).withMessage(`${label} deve ser um número entre ${min} e ${max}.`)
         .toFloat();
 
 const text = (field: string, label: string, max: number) =>
-    body(field)
+    single(body(field), `${label} deve ser um único texto.`)
         .isString().withMessage(`${label} é obrigatório.`)
         .trim()
         .isLength({ min: 1, max }).withMessage(`${label} deve ter entre 1 e ${max} caracteres.`);
@@ -30,20 +34,25 @@ export const deliveryConfigValidator = [
     number('minOrderAmount', 'O pedido mínimo', 0, MAX_MONEY),
     optionalNumber('maxRadiusKm', 'O raio máximo', 0.01, 999),
     optionalNumber('freeDeliveryAbove', 'O valor para frete grátis', 0, MAX_MONEY),
-    body('active').optional().isBoolean({ strict: true }).withMessage('O campo ativo deve ser verdadeiro ou falso.'),
+    single(body('active').optional(), 'O campo ativo deve ser verdadeiro ou falso.')
+        .isBoolean({ strict: true }).withMessage('O campo ativo deve ser verdadeiro ou falso.'),
 ];
 
 // O .if() precisa vir antes das regras: ele so condiciona o que esta depois dele.
 const addressText = (field: string, label: string, max: number) =>
-    body(`address.${field}`)
-        .if(body('address').exists({ values: 'null' }))
+    single(
+        body(`address.${field}`).if(body('address').exists({ values: 'null' })),
+        `${label} deve ser um único texto.`,
+    )
         .isString().withMessage(`${label} é obrigatório.`)
         .trim()
         .isLength({ min: 1, max }).withMessage(`${label} deve ter entre 1 e ${max} caracteres.`);
 
 const coordinate = (field: string, label: string, limit: number) =>
-    body(`coords.${field}`)
-        .if(body('coords').exists({ values: 'null' }))
+    single(
+        body(`coords.${field}`).if(body('coords').exists({ values: 'null' })),
+        `${label} inválida.`,
+    )
         .isFloat({ min: -limit, max: limit }).withMessage(`${label} inválida.`)
         .toFloat();
 
@@ -57,10 +66,12 @@ export const quoteValidator = [
     addressText('number', 'O número', 20),
     addressText('city', 'A cidade', 100),
     addressText('state', 'O estado', 2),
-    body('address.neighborhood')
-        .optional({ values: 'falsy' })
-        .isString().trim().isLength({ max: 100 }).withMessage('O bairro deve ter até 100 caracteres.'),
-    body('address.zipCode').optional({ values: 'falsy' }).isString().matches(/^\d{8}$/).withMessage('O CEP deve ter 8 dígitos.'),
+    single(body('address.neighborhood').optional({ values: 'falsy' }), 'O bairro deve ser um texto.')
+        .isString().withMessage('O bairro deve ser um texto.').bail()
+        .trim().isLength({ max: 100 }).withMessage('O bairro deve ter até 100 caracteres.'),
+    single(body('address.zipCode').optional({ values: 'falsy' }), 'O CEP deve ter 8 dígitos.')
+        .isString().withMessage('O CEP deve ter 8 dígitos.').bail()
+        .matches(/^\d{8}$/).withMessage('O CEP deve ter 8 dígitos.'),
     coordinate('latitude', 'Latitude', 90),
     coordinate('longitude', 'Longitude', 180),
 ];

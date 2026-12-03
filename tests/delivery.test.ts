@@ -1,3 +1,5 @@
+import request from 'supertest';
+import app from '../src/app';
 import { calculateDeliveryFee } from '../src/services/delivery/deliveryFee';
 import mapboxProvider from '../src/services/delivery/mapboxProvider';
 
@@ -85,5 +87,29 @@ describe('Adaptador do Mapbox', () => {
 
         delete process.env.MAPBOX_ACCESS_TOKEN;
         await expect(mapboxProvider.distanceKm(origin, origin)).rejects.toThrow('nao configurado');
+    });
+});
+
+describe('Entrada da entrega', () => {
+    const coords = { latitude: -25.4, longitude: -49.2 };
+    const address = { street: 'Rua A', number: '10', city: 'Curitiba', state: 'PR' };
+
+    it.each([
+        ['subtotal em lista', { subtotal: [1, 2], coords }],
+        ['coordenada em lista vazia', { subtotal: 50, coords: { latitude: [], longitude: [] } }],
+        ['rua em lista', { subtotal: 50, address: { ...address, street: ['a', 'b'] } }],
+        ['CEP numerico', { subtotal: 50, address: { ...address, zipCode: 80010000 } }],
+        ['bairro numerico', { subtotal: 50, address: { ...address, neighborhood: 123 } }],
+    ])('recusa %s com mensagem em portugues', async (_caso, body) => {
+        const res = await request(app).post('/delivery/quote').send(body);
+
+        expect(res.status).toBe(422);
+        expect(res.body.errors.map((e: { mensagem: string }) => e.mensagem)).not.toContain('Invalid value');
+    });
+
+    it('recusa localizacao em lista no GPS', async () => {
+        const res = await request(app).post('/delivery/reverse-geocode').send({ latitude: [], longitude: [] });
+
+        expect(res.status).toBe(422);
     });
 });
