@@ -2,6 +2,7 @@ import { body, param, query } from "express-validator";
 import { OrderStatus } from "../enum/OrderStatus";
 import { DeliveryType } from "../enum/DeliveryType";
 import { addressRules } from "./deliveryValidator";
+import { formatAddress, MAX_ADDRESS_LENGTH } from "../utils/formatAddress";
 
 export const orderIdParamValidator = [
     param("orderId")
@@ -35,6 +36,11 @@ export const checkoutValidator = [
         .withMessage(`O tipo de entrega deve ser um dos valores: ${Object.values(DeliveryType).join(", ")}.`),
 
     ...addressRules("deliveryAddress"),
+    // Cada parte cabe no seu limite, mas a linha inteira precisa caber na coluna do pedido.
+    body("deliveryAddress")
+        .optional({ values: "null" })
+        .custom((address) => typeof address !== "object" || formatAddress(address).length <= MAX_ADDRESS_LENGTH)
+        .withMessage(`O endereço completo deve ter até ${MAX_ADDRESS_LENGTH} caracteres. Abrevie a rua ou o complemento.`),
 ];
 
 export const listOrdersValidator = [

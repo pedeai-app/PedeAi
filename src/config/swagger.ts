@@ -1172,6 +1172,7 @@ export const swaggerSpec = {
                     "400": { description: "Carrinho vazio, estoque insuficiente, abaixo do pedido minimo, fora da area ou entrega desligada", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { description: "Muitas tentativas de fechar o pedido (20 a cada 15 min por cliente)" },
                 },
             },
         },

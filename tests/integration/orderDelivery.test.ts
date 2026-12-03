@@ -81,6 +81,8 @@ describe('Entrega no fechamento do pedido (com banco, mapa simulado)', () => {
         const below = await checkout({ deliveryType: 'DELIVERY', deliveryAddress }, 10);
         expect(below.status).toBe(400);
         expect(below.body.message).toContain('Faltam R$ 10,00');
+        // Abaixo do minimo nem consulta o mapa: a recusa nao gasta cota.
+        expect(geocode).not.toHaveBeenCalled();
 
         await configure({ maxRadiusKm: 2 });
         expect((await checkout({ deliveryAddress })).body.message).toContain('fora da área de entrega');
@@ -117,5 +119,26 @@ describe('Entrega no fechamento do pedido (com banco, mapa simulado)', () => {
         expect((await checkout({ deliveryType: ['PICKUP'] })).status).toBe(422);
         expect((await checkout({ deliveryAddress: { street: 'Rua A' } })).status).toBe(422);
         expect((await checkout({ deliveryAddress: { ...deliveryAddress, zipCode: '80010-000' } })).status).toBe(422);
+    });
+
+    it('recusa endereco que nao cabe no pedido, antes de consultar o mapa', async () => {
+        await configure();
+        const long = { ...deliveryAddress, street: 'R'.repeat(150), complement: 'C'.repeat(100) };
+
+        const res = await checkout({ deliveryAddress: long });
+
+        expect(res.status).toBe(422);
+        expect(geocode).not.toHaveBeenCalled();
+    });
+
+    it('limita as tentativas de fechar o pedido por cliente', async () => {
+        const customer = await createCustomer();
+        const send = () => request(app).post('/orders/checkout')
+            .set('Authorization', `Bearer ${tokenFor(customer)}`).send({ deliveryType: 'DRONE' });
+
+        for (let i = 0; i < 20; i++) {
+            expect((await send()).status).toBe(422);
+        }
+        expect((await send()).status).toBe(429);
     });
 });

@@ -13,6 +13,7 @@ import { isProductAvailable } from "./productAvailability";
 import deliveryService, { Quote } from "./deliveryService";
 import { DeliveryAddress } from "./delivery/routingProvider";
 import { DeliveryType } from "../enum/DeliveryType";
+import { formatAddress } from "../utils/formatAddress";
 
 export interface CheckoutInput {
     invoiceCpf?: string | null;
@@ -24,13 +25,6 @@ const PICKUP_ADDRESS = "Retirada na loja";
 
 const toCents = (value: number) => Math.round(value * 100) / 100;
 const brl = (value: number) => `R$ ${value.toFixed(2).replace(".", ",")}`;
-
-function formatAddress(address: DeliveryAddress): string {
-    const street = [`${address.street}, ${address.number}`, address.complement].filter(Boolean).join(" - ");
-    const place = [address.neighborhood, `${address.city}/${address.state}`].filter(Boolean).join(", ");
-
-    return [street, place, address.zipCode && `CEP ${address.zipCode}`].filter(Boolean).join(", ");
-}
 
 // Pedido de entrega so fecha quando a loja entrega ali; mapa fora do ar ou endereco
 // nao achado nao travam a venda: o frete fica nulo, a combinar.
@@ -61,10 +55,12 @@ class OrderService {
 
         // O mapa e consultado antes da transacao, para a espera nao segurar o lock do
         // estoque. O frete e sempre calculado aqui: valor vindo do cliente nao entra.
+        // Carrinho vazio ou abaixo do minimo vai ser recusado de qualquer jeito: nem
+        // gasta a cota do mapa. A conta valendo e refeita com lock dentro da transacao.
         const deliveryConfig = deliveryType === DeliveryType.DELIVERY ? await deliveryService.getConfig() : null;
-        const route = deliveryConfig?.active && address
-            ? await deliveryService.measure(deliveryConfig, address)
-            : null;
+        const worthMeasuring = deliveryConfig?.active && address
+            && (await this.cartSubtotal(customerId)) >= deliveryConfig.minOrderAmount;
+        const route = worthMeasuring ? await deliveryService.measure(deliveryConfig, address) : null;
 
         return await sequelize.transaction(async (transaction) => {
 
@@ -187,6 +183,17 @@ class OrderService {
 
             return order;
         });
+    }
+
+    // Estimativa sem lock, so para decidir se vale consultar o mapa; 0 sem carrinho.
+    private async cartSubtotal(customerId: number): Promise<number> {
+        const cart = await Cart.findOne({
+            where: { customerId },
+            include: [{ model: CartItem, include: [Product] }],
+        });
+        const items = (cart?.get('items') as CartItem[] | undefined) ?? [];
+
+        return items.reduce((sum, item) => sum + Number(item.product?.price ?? 0) * item.quantity, 0);
     }
 
     async listOrders({ limit, offset }: PaginationParams, filters: OrderFilters = {}) {

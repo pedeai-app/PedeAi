@@ -75,3 +75,14 @@ export const deliveryLimiter = rateLimit({
     legacyHeaders: false,
     message: { message: "Muitas consultas de entrega. Tente novamente em alguns minutos." },
 });
+
+// Fechamento do pedido: com entrega, cada tentativa consulta o mapa. Conta por
+// cliente (vem depois do authMiddleware), para nao barrar quem divide a rede.
+export const checkoutLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 20,
+    keyGenerator: (req) => `customer:${req.user!.id}`,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: "Muitas tentativas de fechar o pedido. Tente novamente em alguns minutos." },
+});
