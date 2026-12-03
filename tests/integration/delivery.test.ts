@@ -127,6 +127,56 @@ describe('Entrega (com banco, mapa simulado)', () => {
         expect((await quote({ subtotal: 50, address: { ...address, zipCode: '80010-000' } })).status).toBe(422);
     });
 
+    it('nao deixa o corpo escolher o id da configuracao', async () => {
+        await save({ id: 999 });
+
+        expect((await request(app).get('/delivery/config')).body.config.active).toBe(true);
+    });
+
+    it('antes do primeiro cadastro, mostra nulo ao admin e desligada ao publico', async () => {
+        const admin = await createAdmin();
+
+        const full = await request(app).get('/delivery/config').set('Authorization', `Bearer ${tokenFor(admin)}`);
+        const open = await request(app).get('/delivery/config');
+
+        expect(full.body.config).toBeNull();
+        expect(open.body.config).toMatchObject({ active: false, minOrderAmount: null });
+    });
+
+    it('bloqueia o admin com senha temporaria tambem na leitura', async () => {
+        const admin = await createAdmin({ temporaryPassword: true });
+
+        const res = await request(app).get('/delivery/config').set('Authorization', `Bearer ${tokenFor(admin)}`);
+
+        expect(res.status).toBe(403);
+    });
+
+    it('cota so pela localizacao, sem geocodificar', async () => {
+        await save();
+        const coords = { latitude: -25.46, longitude: -49.31 };
+
+        const res = await quote({ subtotal: 50, coords, address: null });
+
+        expect(res.body).toMatchObject({ eligible: true, deliveryFee: 8 });
+        expect(geocode).not.toHaveBeenCalled();
+        expect(distance.mock.calls[0][1]).toEqual(coords);
+    });
+
+    it('informa quando a entrega esta desligada', async () => {
+        await save({ active: false });
+
+        expect((await quote({ subtotal: 50, address })).body)
+            .toMatchObject({ eligible: false, reason: 'DELIVERY_DISABLED' });
+    });
+
+    it('aceita campos opcionais em branco', async () => {
+        await save();
+
+        const res = await quote({ subtotal: 50, coords: null, address: { ...address, neighborhood: null, zipCode: '' } });
+
+        expect(res.status).toBe(200);
+    });
+
     it('exige endereco completo ou localizacao', async () => {
         expect((await quote({ subtotal: 50 })).status).toBe(422);
         expect((await quote({ subtotal: 50, address: { street: 'Rua A' } })).status).toBe(422);

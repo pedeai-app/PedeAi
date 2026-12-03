@@ -66,8 +66,9 @@ class DeliveryService {
                 lock: transaction.LOCK.UPDATE,
             });
             const before = current ? toData(current) : null;
+            // So os campos conhecidos: o corpo da requisicao nao escolhe o id.
             const values = {
-                ...data,
+                ...Object.fromEntries(CONFIG_FIELDS.map((field) => [field, data[field]])),
                 maxRadiusKm: data.maxRadiusKm ?? null,
                 freeDeliveryAbove: data.freeDeliveryAbove ?? null,
                 active: data.active ?? true,

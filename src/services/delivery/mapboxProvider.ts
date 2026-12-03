@@ -34,15 +34,19 @@ class MapboxProvider implements RoutingProvider {
             types: 'address,street',
             limit: '1',
         });
-        const context = data.features?.[0]?.properties?.context;
+        const properties = data.features?.[0]?.properties;
+        const context = properties?.context;
         if (!context) return null;
+        // O Mapbox manda "80010-000" ou so o prefixo; a cotacao espera 8 digitos.
+        const zipCode = String(context.postcode?.name ?? '').replace(/\D/g, '');
 
         return {
-            street: context.street?.name,
+            // Quando o resultado e a propria rua, o nome vem em properties.name.
+            street: context.street?.name ?? (properties.feature_type === 'street' ? properties.name : undefined),
             neighborhood: context.neighborhood?.name,
             city: context.place?.name,
             state: context.region?.region_code,
-            zipCode: context.postcode?.name,
+            zipCode: zipCode.length === 8 ? zipCode : undefined,
         };
     }
 

@@ -1,6 +1,6 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import deliveryController from '../controllers/deliveryController';
-import { authAllowingTemporaryPassword, authMiddleware } from '../middlewares/authMiddleware';
+import { authMiddleware } from '../middlewares/authMiddleware';
 import { roleMiddleware } from '../middlewares/roleMiddleware';
 import { deliveryLimiter } from '../middlewares/rateLimiter';
 import { validate } from '../middlewares/validate';
@@ -11,7 +11,7 @@ const router = Router();
 
 // Rota publica que mostra mais ao admin: so autentica quando vem token.
 const optionalAuth = (req: Request, res: Response, next: NextFunction) =>
-    req.headers.authorization ? authAllowingTemporaryPassword(req, res, next) : next();
+    req.headers.authorization ? authMiddleware(req, res, next) : next();
 
 router.get('/config', optionalAuth, deliveryController.getConfig);
 router.put('/config', authMiddleware, roleMiddleware(Role.ADMIN), validate(deliveryConfigValidator), deliveryController.saveConfig);

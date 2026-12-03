@@ -493,12 +493,13 @@ export const swaggerSpec = {
             get: {
                 tags: ["Entrega"],
                 summary: "Regras de entrega (o ADMIN recebe tambem origem e valores)",
-                security: [],
+                security: [{}, { bearerAuth: [] }],
                 responses: { "200": { description: "{ config }; para o ADMIN e null antes do primeiro cadastro" } },
             },
             put: {
                 tags: ["Entrega"],
                 summary: "Substitui a configuracao de entrega (ADMIN)",
+                security: [{ bearerAuth: [] }],
                 requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["originAddress","originLatitude","originLongitude","baseFee","baseRadiusKm","feePerKm","roundingStep","minOrderAmount"], properties: {
                     originAddress: { type: "string" }, originLatitude: { type: "number" }, originLongitude: { type: "number" },
                     baseFee: { type: "number" }, baseRadiusKm: { type: "number" }, feePerKm: { type: "number" }, roundingStep: { type: "number" },
@@ -525,6 +526,7 @@ export const swaggerSpec = {
                 responses: {
                     "200": { description: "{ eligible, minOrderAmount, missingAmount, distanceKm, deliveryFee (null = a combinar), fallbackToWhatsapp, reason }" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { description: "Muitas consultas de entrega" },
                 },
             },
         },
@@ -537,6 +539,7 @@ export const swaggerSpec = {
                 responses: {
                     "200": { description: "{ address } ou { address: null }" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { description: "Muitas consultas de entrega" },
                     "503": { description: "Mapa indisponivel" },
                 },
             },

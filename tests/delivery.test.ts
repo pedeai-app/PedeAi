@@ -49,6 +49,36 @@ describe('Adaptador do Mapbox', () => {
         expect(await mapboxProvider.geocode(address)).toBeNull();
     });
 
+    it('preenche o endereco pelo GPS, com o CEP so em digitos', async () => {
+        const context = {
+            street: { name: 'Rua A' }, neighborhood: { name: 'Centro' }, place: { name: 'Curitiba' },
+            region: { region_code: 'PR' }, postcode: { name: '80010-000' },
+        };
+        const fetch = respond({ features: [{ properties: { feature_type: 'address', context } }] });
+
+        expect(await mapboxProvider.reverseGeocode(origin)).toEqual({
+            street: 'Rua A', neighborhood: 'Centro', city: 'Curitiba', state: 'PR', zipCode: '80010000',
+        });
+        const url = String(fetch.mock.calls[0][0]);
+        expect(url).toContain('/search/geocode/v6/reverse?latitude=-25.4&longitude=-49.2');
+        expect(url).toContain('types=address%2Cstreet');
+    });
+
+    it('usa o nome do resultado quando ele e a propria rua e descarta CEP incompleto', async () => {
+        respond({ features: [{ properties: { feature_type: 'street', name: 'Rua B', context: { postcode: { name: '80010' } } } }] });
+
+        const address = await mapboxProvider.reverseGeocode(origin);
+
+        expect(address?.street).toBe('Rua B');
+        expect(address?.zipCode).toBeUndefined();
+    });
+
+    it('devolve null quando o GPS nao acha endereco', async () => {
+        respond({ features: [] });
+
+        expect(await mapboxProvider.reverseGeocode(origin)).toBeNull();
+    });
+
     it('falha sem token e nao poe o token na mensagem de erro', async () => {
         respond({}, 401);
         await expect(mapboxProvider.distanceKm(origin, origin)).rejects.toThrow(/^Mapbox respondeu 401\.$/);
