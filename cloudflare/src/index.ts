@@ -13,6 +13,8 @@ export interface Env {
     IMAGENS_URL_PUBLICA: string;
     R2_ACCESS_KEY_ID?: string;
     R2_SECRET_ACCESS_KEY?: string;
+    // Segredo: so o backend fala com o Mapbox.
+    MAPBOX_ACCESS_TOKEN?: string;
 }
 
 const config = env as unknown as Env;
@@ -57,6 +59,7 @@ export class ApiContainer extends Container<Env> {
         IMAGENS_URL_PUBLICA: config.IMAGENS_URL_PUBLICA,
         R2_ACCESS_KEY_ID: config.R2_ACCESS_KEY_ID,
         R2_SECRET_ACCESS_KEY: config.R2_SECRET_ACCESS_KEY,
+        MAPBOX_ACCESS_TOKEN: config.MAPBOX_ACCESS_TOKEN,
     });
 }
 

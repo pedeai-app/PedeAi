@@ -65,3 +65,13 @@ export const registerLimiter = rateLimit({
     legacyHeaders: false,
     message: { message: "Muitas contas criadas a partir deste endereco. Tente novamente mais tarde." },
 });
+
+// Cotacao de frete e busca de endereco: publicas e pagas pela cota do mapa.
+export const deliveryLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 30,
+    keyGenerator: visitorKey,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: "Muitas consultas de entrega. Tente novamente em alguns minutos." },
+});

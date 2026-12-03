@@ -44,6 +44,7 @@ export const swaggerSpec = {
         { name: "Produtos", description: "Catalogo de produtos" },
         { name: "Carrinho", description: "Carrinho do cliente autenticado" },
         { name: "Pedidos", description: "Pedidos e seus status" },
+        { name: "Entrega", description: "Configuracao e calculo do frete" },
         { name: "Infra", description: "Saude da API" },
     ],
     components: {
@@ -485,6 +486,58 @@ export const swaggerSpec = {
                     "400": { description: "Senha atual incorreta ou nova senha igual a atual", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/delivery/config": {
+            get: {
+                tags: ["Entrega"],
+                summary: "Regras de entrega (o ADMIN recebe tambem origem e valores)",
+                security: [],
+                responses: { "200": { description: "{ config }; para o ADMIN e null antes do primeiro cadastro" } },
+            },
+            put: {
+                tags: ["Entrega"],
+                summary: "Substitui a configuracao de entrega (ADMIN)",
+                requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["originAddress","originLatitude","originLongitude","baseFee","baseRadiusKm","feePerKm","roundingStep","minOrderAmount"], properties: {
+                    originAddress: { type: "string" }, originLatitude: { type: "number" }, originLongitude: { type: "number" },
+                    baseFee: { type: "number" }, baseRadiusKm: { type: "number" }, feePerKm: { type: "number" }, roundingStep: { type: "number" },
+                    minOrderAmount: { type: "number" }, maxRadiusKm: { type: "number", nullable: true }, freeDeliveryAbove: { type: "number", nullable: true }, active: { type: "boolean" },
+                } } } } },
+                responses: {
+                    "200": { description: "{ config }" },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/delivery/quote": {
+            post: {
+                tags: ["Entrega"],
+                summary: "Calcula o frete por endereco ou localizacao",
+                security: [],
+                requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["subtotal"], properties: {
+                    subtotal: { type: "number" },
+                    address: { type: "object", description: "street, number, city, state; neighborhood e zipCode opcionais" },
+                    coords: { type: "object", properties: { latitude: { type: "number" }, longitude: { type: "number" } } },
+                } } } } },
+                responses: {
+                    "200": { description: "{ eligible, minOrderAmount, missingAmount, distanceKm, deliveryFee (null = a combinar), fallbackToWhatsapp, reason }" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/delivery/reverse-geocode": {
+            post: {
+                tags: ["Entrega"],
+                summary: "Endereco aproximado a partir do GPS",
+                security: [],
+                requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["latitude","longitude"], properties: { latitude: { type: "number" }, longitude: { type: "number" } } } } } },
+                responses: {
+                    "200": { description: "{ address } ou { address: null }" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "503": { description: "Mapa indisponivel" },
                 },
             },
         },
