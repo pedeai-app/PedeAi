@@ -4,6 +4,11 @@ import { DeliveryType } from "../enum/DeliveryType";
 import { addressRules } from "./deliveryValidator";
 import { formatAddress, MAX_ADDRESS_LENGTH } from "../utils/formatAddress";
 
+const trimmed = (address: Record<string, unknown>) =>
+    Object.fromEntries(
+        Object.entries(address).map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]),
+    ) as unknown as Parameters<typeof formatAddress>[0];
+
 export const orderIdParamValidator = [
     param("orderId")
         .isInt({ gt: 0 }).withMessage("O id do pedido deve ser um número inteiro válido."),
@@ -39,7 +44,8 @@ export const checkoutValidator = [
     // Cada parte cabe no seu limite, mas a linha inteira precisa caber na coluna do pedido.
     body("deliveryAddress")
         .optional({ values: "null" })
-        .custom((address) => typeof address !== "object" || formatAddress(address).length <= MAX_ADDRESS_LENGTH)
+        // As cadeias rodam em paralelo: o trim das outras pode nao ter acontecido ainda.
+        .custom((address) => typeof address !== "object" || formatAddress(trimmed(address)).length <= MAX_ADDRESS_LENGTH)
         .withMessage(`O endereço completo deve ter até ${MAX_ADDRESS_LENGTH} caracteres. Abrevie a rua ou o complemento.`),
 ];
 

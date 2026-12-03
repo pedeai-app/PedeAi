@@ -58,9 +58,9 @@ class OrderService {
         // Carrinho vazio ou abaixo do minimo vai ser recusado de qualquer jeito: nem
         // gasta a cota do mapa. A conta valendo e refeita com lock dentro da transacao.
         const deliveryConfig = deliveryType === DeliveryType.DELIVERY ? await deliveryService.getConfig() : null;
-        const worthMeasuring = deliveryConfig?.active && address
-            && (await this.cartSubtotal(customerId)) >= deliveryConfig.minOrderAmount;
-        const route = worthMeasuring ? await deliveryService.measure(deliveryConfig, address) : null;
+        const estimate = deliveryConfig?.active && address ? await this.cartSubtotal(customerId) : null;
+        const worthMeasuring = estimate !== null && estimate >= deliveryConfig!.minOrderAmount;
+        const route = worthMeasuring ? await deliveryService.measure(deliveryConfig!, address!) : null;
 
         return await sequelize.transaction(async (transaction) => {
 
@@ -134,6 +134,13 @@ class OrderService {
                 if (!deliveryAddress) {
                     throw new Error("Informe o endereço de entrega ou escolha retirar na loja.");
                 }
+                // O carrinho mudou entre a estimativa e o lock e agora alcanca o minimo:
+                // sem rota medida, o pedido fecharia sem frete e sem conferir o raio.
+                const mustMeasure = address && deliveryConfig?.active
+                    && productsSubtotal >= deliveryConfig.minOrderAmount;
+                if (mustMeasure && !route) {
+                    throw new Error("O carrinho mudou enquanto o pedido fechava. Tente de novo.");
+                }
                 deliveryFee = deliveryFeeOrFail(deliveryService.price(deliveryConfig, productsSubtotal, route));
             }
 
@@ -185,19 +192,21 @@ class OrderService {
         });
     }
 
-    // Estimativa sem lock, so para decidir se vale consultar o mapa; 0 sem carrinho.
-    private async cartSubtotal(customerId: number): Promise<number> {
+    // Estimativa sem lock, so para decidir se vale consultar o mapa; null sem itens.
+    // Arredondada como o subtotal da transacao, para os dois concordarem no limite.
+    private async cartSubtotal(customerId: number): Promise<number | null> {
         const cart = await Cart.findOne({
             where: { customerId },
             include: [{ model: CartItem, include: [Product] }],
         });
         const items = (cart?.get('items') as CartItem[] | undefined) ?? [];
+        if (!items.length) return null;
 
         // get(): o campo `product!` da classe encobre o que o include carrega.
-        return items.reduce(
+        return toCents(items.reduce(
             (sum, item) => sum + Number((item.get('product') as Product | undefined)?.price ?? 0) * item.quantity,
             0,
-        );
+        ));
     }
 
     async listOrders({ limit, offset }: PaginationParams, filters: OrderFilters = {}) {

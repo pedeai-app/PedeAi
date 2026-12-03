@@ -132,6 +132,28 @@ describe('Entrega no fechamento do pedido (com banco, mapa simulado)', () => {
         expect(geocode).not.toHaveBeenCalled();
     });
 
+    it('pedido exatamente no minimo calcula o frete, sem erro de ponto flutuante', async () => {
+        // 100 x 0,29 da 28.999999999999996 em ponto flutuante.
+        await configure({ minOrderAmount: 29 });
+        const customer = await createCustomer();
+        await createCartWith(customer, await createProduct({ price: 0.29, stock: 100 }), 100);
+
+        const res = await request(app).post('/orders/checkout')
+            .set('Authorization', `Bearer ${tokenFor(customer)}`).send({ deliveryAddress });
+
+        expect(res.status).toBe(201);
+        expect(Number(res.body.deliveryFee)).toBe(8);
+        expect(geocode).toHaveBeenCalled();
+    });
+
+    it('confere o tamanho do endereco depois de tirar os espacos', async () => {
+        await configure();
+        const padding = ' '.repeat(60);
+        const padded = { ...deliveryAddress, street: `${padding}${'R'.repeat(150)}${padding}`, complement: 'C'.repeat(50) };
+
+        expect((await checkout({ deliveryAddress: padded })).status).toBe(201);
+    });
+
     it('limita as tentativas de fechar o pedido por cliente', async () => {
         const customer = await createCustomer();
         const send = () => request(app).post('/orders/checkout')
