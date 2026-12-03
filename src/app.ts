@@ -11,6 +11,7 @@ import categoryRoutes from './routes/categoryRoutes';
 import cartRoutes from "./routes/cartRoutes";
 import orderRoutes from "./routes/orderRoutes";
 import authRoutes from "./routes/authRoutes"
+import deliveryRoutes from "./routes/deliveryRoutes";
 import { notFoundHandler, errorHandler } from "./middlewares/errorHandler";
 
 const app = express();
@@ -48,6 +49,7 @@ app.use('/categories', categoryRoutes);
 app.use('/cart', cartRoutes);
 app.use('/orders', orderRoutes);
 app.use('/auth', authRoutes);
+app.use('/delivery', deliveryRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
