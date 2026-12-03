@@ -1,5 +1,7 @@
 import { body, param, query } from "express-validator";
 import { OrderStatus } from "../enum/OrderStatus";
+import { DeliveryType } from "../enum/DeliveryType";
+import { addressRules } from "./deliveryValidator";
 
 export const orderIdParamValidator = [
     param("orderId")
@@ -23,6 +25,16 @@ export const checkoutValidator = [
         .optional({ values: "falsy" })
         .trim()
         .matches(/^\d{11}$/).withMessage("O CPF deve conter exatamente 11 dígitos numéricos."),
+
+    // Sem tipo, segue como entrega no endereco do cadastro (o site antigo nao manda).
+    body("deliveryType")
+        .optional()
+        // isIn confere array item a item e deixaria ["PICKUP"] passar.
+        .isString().withMessage("O tipo de entrega deve ser um texto.").bail()
+        .isIn(Object.values(DeliveryType))
+        .withMessage(`O tipo de entrega deve ser um dos valores: ${Object.values(DeliveryType).join(", ")}.`),
+
+    ...addressRules("deliveryAddress"),
 ];
 
 export const listOrdersValidator = [

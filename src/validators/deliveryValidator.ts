@@ -39,14 +39,34 @@ export const deliveryConfigValidator = [
 ];
 
 // O .if() precisa vir antes das regras: ele so condiciona o que esta depois dele.
-const addressText = (field: string, label: string, max: number) =>
+const addressText = (prefix: string, field: string, label: string, max: number) =>
     single(
-        body(`address.${field}`).if(body('address').exists({ values: 'null' })),
+        body(`${prefix}.${field}`).if(body(prefix).exists({ values: 'null' })),
         `${label} deve ser um único texto.`,
     )
         .isString().withMessage(`${label} é obrigatório.`)
         .trim()
         .isLength({ min: 1, max }).withMessage(`${label} deve ter entre 1 e ${max} caracteres.`);
+
+const optionalAddressText = (prefix: string, field: string, label: string, max: number) =>
+    single(body(`${prefix}.${field}`).optional({ values: 'falsy' }), `${label} deve ser um texto.`)
+        .isString().withMessage(`${label} deve ser um texto.`).bail()
+        .trim().isLength({ max }).withMessage(`${label} deve ter até ${max} caracteres.`);
+
+// Endereco opcional: quando vem, rua, numero, cidade e estado sao obrigatorios.
+// Serve para a cotacao (address) e para o fechamento do pedido (deliveryAddress).
+export const addressRules = (prefix: string) => [
+    body(prefix).optional({ values: 'null' }).isObject().withMessage('Endereço inválido.'),
+    addressText(prefix, 'street', 'A rua', 150),
+    addressText(prefix, 'number', 'O número', 20),
+    addressText(prefix, 'city', 'A cidade', 100),
+    addressText(prefix, 'state', 'O estado', 2),
+    optionalAddressText(prefix, 'complement', 'O complemento', 100),
+    optionalAddressText(prefix, 'neighborhood', 'O bairro', 100),
+    single(body(`${prefix}.zipCode`).optional({ values: 'falsy' }), 'O CEP deve ter 8 dígitos.')
+        .isString().withMessage('O CEP deve ter 8 dígitos.').bail()
+        .matches(/^\d{8}$/).withMessage('O CEP deve ter 8 dígitos.'),
+];
 
 const coordinate = (field: string, label: string, limit: number) =>
     single(
@@ -60,18 +80,8 @@ export const quoteValidator = [
     number('subtotal', 'O subtotal', 0, MAX_MONEY),
     body().custom((value) => Boolean(value?.address || value?.coords))
         .withMessage('Informe o endereço ou a localização.'),
-    body('address').optional({ values: 'null' }).isObject().withMessage('Endereço inválido.'),
     body('coords').optional({ values: 'null' }).isObject().withMessage('Localização inválida.'),
-    addressText('street', 'A rua', 150),
-    addressText('number', 'O número', 20),
-    addressText('city', 'A cidade', 100),
-    addressText('state', 'O estado', 2),
-    single(body('address.neighborhood').optional({ values: 'falsy' }), 'O bairro deve ser um texto.')
-        .isString().withMessage('O bairro deve ser um texto.').bail()
-        .trim().isLength({ max: 100 }).withMessage('O bairro deve ter até 100 caracteres.'),
-    single(body('address.zipCode').optional({ values: 'falsy' }), 'O CEP deve ter 8 dígitos.')
-        .isString().withMessage('O CEP deve ter 8 dígitos.').bail()
-        .matches(/^\d{8}$/).withMessage('O CEP deve ter 8 dígitos.'),
+    ...addressRules('address'),
     coordinate('latitude', 'Latitude', 90),
     coordinate('longitude', 'Longitude', 180),
 ];

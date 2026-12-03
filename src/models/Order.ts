@@ -12,6 +12,7 @@ import {
 import { Customer } from './Customer';
 import { OrderItem } from './OrderItem';
 import { OrderStatus } from '../enum/OrderStatus';
+import { DeliveryType } from '../enum/DeliveryType';
 
 @Table({
     tableName: 'pedidos',
@@ -70,6 +71,30 @@ export class Order extends Model {
         field: 'valorTotal',
     })
     declare totalAmount: number;
+
+    @Column({
+        type: DataType.ENUM(...Object.values(DeliveryType)),
+        allowNull: false,
+        defaultValue: DeliveryType.DELIVERY,
+        field: 'tipoEntrega',
+    })
+    declare deliveryType: DeliveryType;
+
+    // Nulo em pedido anterior a entrega no checkout.
+    @Column({
+        type: DataType.DECIMAL(10, 2),
+        allowNull: true,
+        field: 'subtotalProdutos',
+    })
+    declare productsSubtotal: number | null;
+
+    // Nulo = a combinar com a loja; zero = gratis ou retirada.
+    @Column({
+        type: DataType.DECIMAL(10, 2),
+        allowNull: true,
+        field: 'taxaEntrega',
+    })
+    declare deliveryFee: number | null;
 
     @HasMany(() => OrderItem)
     declare items: OrderItem[];

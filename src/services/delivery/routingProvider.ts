@@ -6,6 +6,8 @@ export interface Coordinates {
 export interface DeliveryAddress {
     street: string;
     number: string;
+    // So vai para o texto do pedido; o mapa nao usa.
+    complement?: string;
     neighborhood?: string;
     city: string;
     state: string;

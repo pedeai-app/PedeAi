@@ -10,6 +10,42 @@ import { OrderStatus } from "../enum/OrderStatus";
 import { PaginationParams } from "../utils/pagination";
 import { Category } from "../models/Category";
 import { isProductAvailable } from "./productAvailability";
+import deliveryService, { Quote } from "./deliveryService";
+import { DeliveryAddress } from "./delivery/routingProvider";
+import { DeliveryType } from "../enum/DeliveryType";
+
+export interface CheckoutInput {
+    invoiceCpf?: string | null;
+    deliveryType?: DeliveryType;
+    deliveryAddress?: DeliveryAddress;
+}
+
+const PICKUP_ADDRESS = "Retirada na loja";
+
+const toCents = (value: number) => Math.round(value * 100) / 100;
+const brl = (value: number) => `R$ ${value.toFixed(2).replace(".", ",")}`;
+
+function formatAddress(address: DeliveryAddress): string {
+    const street = [`${address.street}, ${address.number}`, address.complement].filter(Boolean).join(" - ");
+    const place = [address.neighborhood, `${address.city}/${address.state}`].filter(Boolean).join(", ");
+
+    return [street, place, address.zipCode && `CEP ${address.zipCode}`].filter(Boolean).join(", ");
+}
+
+// Pedido de entrega so fecha quando a loja entrega ali; mapa fora do ar ou endereco
+// nao achado nao travam a venda: o frete fica nulo, a combinar.
+function deliveryFeeOrFail(quote: Quote): number | null {
+    switch (quote.reason) {
+        case "DELIVERY_DISABLED":
+            throw new Error("A entrega está desligada no momento. Escolha retirar na loja.");
+        case "BELOW_MINIMUM":
+            throw new Error(`Faltam ${brl(quote.missingAmount)} para o pedido mínimo da entrega. Complete o pedido ou escolha retirar na loja.`);
+        case "OUT_OF_RANGE":
+            throw new Error("O endereço está fora da área de entrega. Escolha retirar na loja.");
+        default:
+            return quote.deliveryFee;
+    }
+}
 
 export interface OrderFilters {
     status?: OrderStatus;
@@ -18,7 +54,17 @@ export interface OrderFilters {
 
 class OrderService {
 
-    async checkout(customerId: number, invoiceCpf: string | null = null) {
+    async checkout(customerId: number, input: CheckoutInput = {}) {
+        const invoiceCpf = input.invoiceCpf ?? null;
+        const deliveryType = input.deliveryType ?? DeliveryType.DELIVERY;
+        const address = deliveryType === DeliveryType.DELIVERY ? input.deliveryAddress : undefined;
+
+        // O mapa e consultado antes da transacao, para a espera nao segurar o lock do
+        // estoque. O frete e sempre calculado aqui: valor vindo do cliente nao entra.
+        const deliveryConfig = deliveryType === DeliveryType.DELIVERY ? await deliveryService.getConfig() : null;
+        const route = deliveryConfig?.active && address
+            ? await deliveryService.measure(deliveryConfig, address)
+            : null;
 
         return await sequelize.transaction(async (transaction) => {
 
@@ -82,19 +128,39 @@ class OrderService {
                 stockUpdates.push({ product, quantity: item.quantity });
             }
 
+            const productsSubtotal = toCents(totalAmount);
+            let deliveryAddress = PICKUP_ADDRESS;
+            let deliveryFee: number | null = 0;
+
+            if (deliveryType === DeliveryType.DELIVERY) {
+                // Sem endereco estruturado vale o do cadastro, e o frete fica a combinar.
+                deliveryAddress = address ? formatAddress(address) : customer.address?.trim();
+                if (!deliveryAddress) {
+                    throw new Error("Informe o endereço de entrega ou escolha retirar na loja.");
+                }
+                deliveryFee = deliveryFeeOrFail(deliveryService.price(deliveryConfig, productsSubtotal, route));
+            }
+
             const order = await Order.create(
                 {
                     customerId,
                     // Retrato do momento do fechamento do pedido.
                     customerName: customer.name,
-                    deliveryAddress: customer.address,
+                    deliveryAddress,
                     // CPF pedido na nota desta venda; nao mexe no cadastro.
                     invoiceCpf,
                     status: OrderStatus.PENDING,
-                    totalAmount,
+                    deliveryType,
+                    productsSubtotal,
+                    deliveryFee,
+                    // Frete a combinar nao entra: o total fica so com os produtos ate a loja confirmar.
+                    totalAmount: toCents(productsSubtotal + (deliveryFee ?? 0)),
                 },
                 {
-                    fields: ["customerId", "customerName", "deliveryAddress", "invoiceCpf", "status", "totalAmount"],
+                    fields: [
+                        "customerId", "customerName", "deliveryAddress", "invoiceCpf", "status",
+                        "deliveryType", "productsSubtotal", "deliveryFee", "totalAmount",
+                    ],
                     transaction,
                 }
             );
