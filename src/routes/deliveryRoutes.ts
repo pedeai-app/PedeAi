@@ -18,7 +18,7 @@ router.put('/config', authMiddleware, roleMiddleware(Role.ADMIN), validate(deliv
 
 // Publicas (o carrinho calcula o frete sem conta) e com limite proprio: cada chamada
 // gasta a cota do mapa.
-router.post('/quote', deliveryLimiter, validate(quoteValidator), deliveryController.quote);
+router.post('/quote', optionalAuth, deliveryLimiter, validate(quoteValidator), deliveryController.quote);
 router.post('/reverse-geocode', deliveryLimiter, validate(reverseGeocodeValidator), deliveryController.reverseGeocode);
 
 export default router;
