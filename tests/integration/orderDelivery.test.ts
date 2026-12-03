@@ -3,6 +3,7 @@ import app from '../../src/app';
 import deliveryService from '../../src/services/deliveryService';
 import mapboxProvider from '../../src/services/delivery/mapboxProvider';
 import { Order } from '../../src/models/Order';
+import { checkoutLimiter } from '../../src/middlewares/rateLimiter';
 import { createAdmin, createCartWith, createCustomer, createProduct, tokenFor } from './helpers/factories';
 
 const config = {
@@ -135,6 +136,8 @@ describe('Entrega no fechamento do pedido (com banco, mapa simulado)', () => {
         const customer = await createCustomer();
         const send = () => request(app).post('/orders/checkout')
             .set('Authorization', `Bearer ${tokenFor(customer)}`).send({ deliveryType: 'DRONE' });
+        // O banco reinicia os ids a cada teste: o mesmo id ja somou tentativas antes.
+        await checkoutLimiter.resetKey(`customer:${customer.id}`);
 
         for (let i = 0; i < 20; i++) {
             expect((await send()).status).toBe(422);

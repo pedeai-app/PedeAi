@@ -193,7 +193,11 @@ class OrderService {
         });
         const items = (cart?.get('items') as CartItem[] | undefined) ?? [];
 
-        return items.reduce((sum, item) => sum + Number(item.product?.price ?? 0) * item.quantity, 0);
+        // get(): o campo `product!` da classe encobre o que o include carrega.
+        return items.reduce(
+            (sum, item) => sum + Number((item.get('product') as Product | undefined)?.price ?? 0) * item.quantity,
+            0,
+        );
     }
 
     async listOrders({ limit, offset }: PaginationParams, filters: OrderFilters = {}) {
