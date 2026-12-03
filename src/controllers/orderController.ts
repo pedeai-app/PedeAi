@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import orderService, { OrderFilters } from "../services/orderService";
+import { AddressNotFoundError } from "../services/addressService";
 import { OrderStatus } from "../enum/OrderStatus";
 import { getPaginationParams, buildPaginatedResult } from "../utils/pagination";
 
@@ -30,14 +31,15 @@ class OrderController {
                 : null;
 
             // Valor de frete vindo do corpo e ignorado: o service recalcula.
-            const { deliveryType, deliveryAddress } = req.body ?? {};
-            const order = await orderService.checkout(customerId, { invoiceCpf, deliveryType, deliveryAddress });
+            const { deliveryType, deliveryAddress, addressId } = req.body ?? {};
+            const order = await orderService.checkout(customerId, { invoiceCpf, deliveryType, deliveryAddress, addressId });
 
             return res.status(201).json(order);
 
         } catch (error: any) {
 
-            return res.status(400).json({ message: error.message });
+            const status = error instanceof AddressNotFoundError ? 404 : 400;
+            return res.status(status).json({ message: error.message });
         }
     }
 

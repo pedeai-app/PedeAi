@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import deliveryService, { RoutingUnavailableError } from '../services/deliveryService';
+import addressService, { AddressNotFoundError } from '../services/addressService';
 import { Role } from '../enum/Role';
 
 class DeliveryController {
@@ -28,8 +29,24 @@ class DeliveryController {
         return res.json({ config });
     }
 
+    // Endereco salvo so com login, e so o proprio: o de outra pessoa responde 404.
     async quote(req: Request, res: Response) {
-        const { subtotal, address, coords } = req.body;
+        const { subtotal, coords, addressId } = req.body;
+        let { address } = req.body;
+
+        if (addressId) {
+            if (!req.user) {
+                return res.status(401).json({ message: 'Entre na sua conta para usar um endereço salvo.' });
+            }
+            try {
+                address = addressService.toDeliveryAddress(await addressService.findOwned(req.user.id, addressId));
+            } catch (error) {
+                if (error instanceof AddressNotFoundError) {
+                    return res.status(404).json({ message: error.message });
+                }
+                throw error;
+            }
+        }
 
         return res.json(await deliveryService.quote({ subtotal, address, coords }));
     }

@@ -14,11 +14,14 @@ import deliveryService, { Quote } from "./deliveryService";
 import { DeliveryAddress } from "./delivery/routingProvider";
 import { DeliveryType } from "../enum/DeliveryType";
 import { formatAddress } from "../utils/formatAddress";
+import addressService from "./addressService";
 
 export interface CheckoutInput {
     invoiceCpf?: string | null;
     deliveryType?: DeliveryType;
     deliveryAddress?: DeliveryAddress;
+    // Endereco salvo do proprio cliente; tem precedencia sobre deliveryAddress.
+    addressId?: number;
 }
 
 const PICKUP_ADDRESS = "Retirada na loja";
@@ -51,7 +54,10 @@ class OrderService {
     async checkout(customerId: number, input: CheckoutInput = {}) {
         const invoiceCpf = input.invoiceCpf ?? null;
         const deliveryType = input.deliveryType ?? DeliveryType.DELIVERY;
-        const address = deliveryType === DeliveryType.DELIVERY ? input.deliveryAddress : undefined;
+        let address = deliveryType === DeliveryType.DELIVERY ? input.deliveryAddress : undefined;
+        if (deliveryType === DeliveryType.DELIVERY && input.addressId) {
+            address = addressService.toDeliveryAddress(await addressService.findOwned(customerId, input.addressId));
+        }
 
         // O mapa e consultado antes da transacao, para a espera nao segurar o lock do
         // estoque. O frete e sempre calculado aqui: valor vindo do cliente nao entra.

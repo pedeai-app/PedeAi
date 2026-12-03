@@ -45,6 +45,7 @@ export const swaggerSpec = {
         { name: "Carrinho", description: "Carrinho do cliente autenticado" },
         { name: "Pedidos", description: "Pedidos e seus status" },
         { name: "Entrega", description: "Configuracao e calculo do frete" },
+        { name: "Enderecos", description: "Enderecos salvos do proprio cliente" },
         { name: "Infra", description: "Saude da API" },
     ],
     components: {
@@ -243,6 +244,28 @@ export const swaggerSpec = {
                     email: { type: "string", example: "maria@email.com" },
                     phone: { type: "string", example: "11999998888" },
                 },
+            },
+            CustomerAddressInput: {
+                type: "object",
+                required: ["street", "number", "city", "state"],
+                properties: {
+                    label: { type: "string", maxLength: 60, nullable: true, example: "Casa" },
+                    street: { type: "string", maxLength: 150, example: "Rua das Flores" },
+                    number: { type: "string", maxLength: 20, example: "123" },
+                    complement: { type: "string", maxLength: 100, nullable: true },
+                    neighborhood: { type: "string", maxLength: 100, nullable: true },
+                    city: { type: "string", maxLength: 100, example: "Curitiba" },
+                    state: { type: "string", maxLength: 2, example: "PR" },
+                    zipCode: { type: "string", pattern: "^\\d{8}$", nullable: true },
+                    latitude: { type: "number", nullable: true, description: "So do GPS do aparelho; junto com longitude." },
+                    longitude: { type: "number", nullable: true },
+                },
+            },
+            CustomerAddress: {
+                allOf: [
+                    { $ref: "#/components/schemas/CustomerAddressInput" },
+                    { type: "object", properties: { id: { type: "integer" }, customerId: { type: "integer" }, isPrimary: { type: "boolean" } } },
+                ],
             },
             Order: {
                 type: "object",
@@ -524,15 +547,18 @@ export const swaggerSpec = {
         "/delivery/quote": {
             post: {
                 tags: ["Entrega"],
-                summary: "Calcula o frete por endereco ou localizacao",
-                security: [],
+                summary: "Calcula o frete por endereco, endereco salvo ou localizacao",
+                security: [{}, { bearerAuth: [] }],
                 requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["subtotal"], properties: {
                     subtotal: { type: "number" },
                     address: { type: "object", description: "street, number, city, state; neighborhood e zipCode opcionais" },
                     coords: { type: "object", properties: { latitude: { type: "number" }, longitude: { type: "number" } } },
+                    addressId: { type: "integer", description: "Endereco salvo; exige login e so vale o do proprio cliente." },
                 } } } } },
                 responses: {
                     "200": { description: "{ eligible, minOrderAmount, missingAmount, distanceKm, deliveryFee (null = a combinar), fallbackToWhatsapp, reason }" },
+                    "401": { description: "addressId sem login" },
+                    "404": { description: "Endereco salvo inexistente ou de outra pessoa" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                     "429": { description: "Muitas consultas de entrega" },
                 },
@@ -549,6 +575,68 @@ export const swaggerSpec = {
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                     "429": { description: "Muitas consultas de entrega" },
                     "503": { description: "Mapa indisponivel" },
+                },
+            },
+        },
+        "/addresses": {
+            get: {
+                tags: ["Enderecos"],
+                summary: "Lista os enderecos do cliente logado (principal primeiro)",
+                security: bearerAuth,
+                responses: {
+                    "200": { description: "Lista", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/CustomerAddress" } } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                },
+            },
+            post: {
+                tags: ["Enderecos"],
+                summary: "Salva um endereco (o primeiro nasce principal; ate 10 por cliente)",
+                security: bearerAuth,
+                requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CustomerAddressInput" } } } },
+                responses: {
+                    "201": { description: "Criado", content: { "application/json": { schema: { $ref: "#/components/schemas/CustomerAddress" } } } },
+                    "400": { description: "Limite de enderecos atingido" },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/addresses/{addressId}": {
+            put: {
+                tags: ["Enderecos"],
+                summary: "Substitui os dados de um endereco do cliente",
+                security: bearerAuth,
+                parameters: [{ name: "addressId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
+                requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/CustomerAddressInput" } } } },
+                responses: {
+                    "200": { description: "Atualizado", content: { "application/json": { schema: { $ref: "#/components/schemas/CustomerAddress" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "404": { description: "Inexistente ou de outra pessoa" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+            delete: {
+                tags: ["Enderecos"],
+                summary: "Apaga um endereco; se era o principal, o mais antigo assume",
+                security: bearerAuth,
+                parameters: [{ name: "addressId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
+                responses: {
+                    "204": { description: "Apagado" },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "404": { description: "Inexistente ou de outra pessoa" },
+                },
+            },
+        },
+        "/addresses/{addressId}/primary": {
+            patch: {
+                tags: ["Enderecos"],
+                summary: "Marca o endereco como principal",
+                security: bearerAuth,
+                parameters: [{ name: "addressId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
+                responses: {
+                    "200": { description: "Principal", content: { "application/json": { schema: { $ref: "#/components/schemas/CustomerAddress" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "404": { description: "Inexistente ou de outra pessoa" },
                 },
             },
         },
@@ -1146,6 +1234,10 @@ export const swaggerSpec = {
                                         enum: ["DELIVERY", "PICKUP"],
                                         default: "DELIVERY",
                                         description: "PICKUP nao cobra frete nem exige endereco.",
+                                    },
+                                    addressId: {
+                                        type: "integer",
+                                        description: "Endereco salvo do proprio cliente; tem precedencia sobre deliveryAddress. 404 se for de outra pessoa.",
                                     },
                                     deliveryAddress: {
                                         type: "object",

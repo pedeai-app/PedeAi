@@ -38,35 +38,47 @@ export const deliveryConfigValidator = [
         .isBoolean({ strict: true }).withMessage('O campo ativo deve ser verdadeiro ou falso.'),
 ];
 
+// Sem prefixo, os campos ficam na raiz do corpo e sao sempre obrigatorios.
+const at = (prefix: string | null, field: string) => (prefix ? `${prefix}.${field}` : field);
+
 // O .if() precisa vir antes das regras: ele so condiciona o que esta depois dele.
-const addressText = (prefix: string, field: string, label: string, max: number) =>
+const addressText = (prefix: string | null, field: string, label: string, max: number) =>
     single(
-        body(`${prefix}.${field}`).if(body(prefix).exists({ values: 'null' })),
+        prefix
+            ? body(at(prefix, field)).if(body(prefix).exists({ values: 'null' }))
+            : body(field),
         `${label} deve ser um único texto.`,
     )
         .isString().withMessage(`${label} é obrigatório.`)
         .trim()
         .isLength({ min: 1, max }).withMessage(`${label} deve ter entre 1 e ${max} caracteres.`);
 
-const optionalAddressText = (prefix: string, field: string, label: string, max: number) =>
-    single(body(`${prefix}.${field}`).optional({ values: 'falsy' }), `${label} deve ser um texto.`)
+export const optionalText = (path: string, label: string, max: number) =>
+    single(body(path).optional({ values: 'falsy' }), `${label} deve ser um texto.`)
         .isString().withMessage(`${label} deve ser um texto.`).bail()
         .trim().isLength({ max }).withMessage(`${label} deve ter até ${max} caracteres.`);
 
-// Endereco opcional: quando vem, rua, numero, cidade e estado sao obrigatorios.
-// Serve para a cotacao (address) e para o fechamento do pedido (deliveryAddress).
-export const addressRules = (prefix: string) => [
-    body(prefix).optional({ values: 'null' }).isObject().withMessage('Endereço inválido.'),
+// Rua, numero, cidade e estado obrigatorios. Com prefixo, o endereco inteiro e
+// opcional: cotacao (address) e fechamento do pedido (deliveryAddress). Sem prefixo,
+// os campos ficam na raiz: cadastro de endereco salvo.
+export const addressRules = (prefix: string | null) => [
+    ...(prefix ? [body(prefix).optional({ values: 'null' }).isObject().withMessage('Endereço inválido.')] : []),
     addressText(prefix, 'street', 'A rua', 150),
     addressText(prefix, 'number', 'O número', 20),
     addressText(prefix, 'city', 'A cidade', 100),
     addressText(prefix, 'state', 'O estado', 2),
-    optionalAddressText(prefix, 'complement', 'O complemento', 100),
-    optionalAddressText(prefix, 'neighborhood', 'O bairro', 100),
-    single(body(`${prefix}.zipCode`).optional({ values: 'falsy' }), 'O CEP deve ter 8 dígitos.')
+    optionalText(at(prefix, 'complement'), 'O complemento', 100),
+    optionalText(at(prefix, 'neighborhood'), 'O bairro', 100),
+    single(body(at(prefix, 'zipCode')).optional({ values: 'falsy' }), 'O CEP deve ter 8 dígitos.')
         .isString().withMessage('O CEP deve ter 8 dígitos.').bail()
         .matches(/^\d{8}$/).withMessage('O CEP deve ter 8 dígitos.'),
 ];
+
+// Endereco salvo escolhido na cotacao ou no pedido; exige login (conferido no controller).
+export const addressIdRule = () =>
+    single(body('addressId').optional({ values: 'null' }), 'O endereço salvo é inválido.')
+        .isInt({ min: 1 }).withMessage('O endereço salvo é inválido.')
+        .toInt();
 
 const coordinate = (field: string, label: string, limit: number) =>
     single(
@@ -78,10 +90,11 @@ const coordinate = (field: string, label: string, limit: number) =>
 
 export const quoteValidator = [
     number('subtotal', 'O subtotal', 0, MAX_MONEY),
-    body().custom((value) => Boolean(value?.address || value?.coords))
+    body().custom((value) => Boolean(value?.address || value?.coords || value?.addressId))
         .withMessage('Informe o endereço ou a localização.'),
     body('coords').optional({ values: 'null' }).isObject().withMessage('Localização inválida.'),
     ...addressRules('address'),
+    addressIdRule(),
     coordinate('latitude', 'Latitude', 90),
     coordinate('longitude', 'Longitude', 180),
 ];
