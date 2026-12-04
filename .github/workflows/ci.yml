@@ -73,3 +73,19 @@ jobs:
 
       - name: Build de produção
         run: npm run build
+
+      # A imagem e a que vai para a Cloudflare e para o docker compose. Confere que ela
+      # monta, que o sequelize-cli roda dentro dela contra o banco e que as
+      # dependencias de desenvolvimento ficaram de fora.
+      - name: Imagem do container
+        run: |
+          docker build -t pedeai-api:ci .
+          docker run --rm --network host \
+            -e DATABASE_URL=postgresql://pedeai:pedeai@localhost:5432/pedeai_test \
+            -e JWT_SECRET=ci-secret \
+            pedeai-api:ci sh -c '
+              npm run db:migrate:status &&
+              node -e "require(\"./dist/app\"); process.exit(0)" &&
+              for dev in jest typescript ts-jest supertest; do
+                if [ -d "node_modules/$dev" ]; then echo "::error::$dev foi para a imagem"; exit 1; fi
+              done'
