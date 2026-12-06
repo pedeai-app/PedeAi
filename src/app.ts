@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import swaggerUi from "swagger-ui-express";
 import { apiLimiter } from "./middlewares/rateLimiter";
+import { apiTokenLimiter, restrictApiTokenScope } from "./middlewares/apiTokenScope";
 import { PROXY_HOPS } from "./config/proxy";
 import { swaggerSpec } from "./config/swagger";
 import customerRoutes from './routes/customerRoutes';
@@ -13,6 +14,7 @@ import orderRoutes from "./routes/orderRoutes";
 import authRoutes from "./routes/authRoutes"
 import deliveryRoutes from "./routes/deliveryRoutes";
 import addressRoutes from './routes/addressRoutes';
+import apiTokenRoutes from './routes/apiTokenRoutes';
 import reportRoutes from './routes/reportRoutes';
 import auditLogRoutes from './routes/auditLogRoutes';
 import { notFoundHandler, errorHandler } from "./middlewares/errorHandler";
@@ -45,6 +47,9 @@ app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
 app.use(express.json());
 app.use(apiLimiter);
+// Token de API (`pedeai_...`): limite proprio e escopo de leitura imposto aqui,
+// antes de qualquer rota, inclusive as publicas. Ver src/middlewares/apiTokenScope.ts.
+app.use(apiTokenLimiter, restrictApiTokenScope);
 
 app.use('/customers', customerRoutes);
 app.use('/products', productRoutes);
@@ -54,6 +59,7 @@ app.use('/orders', orderRoutes);
 app.use('/auth', authRoutes);
 app.use('/delivery', deliveryRoutes);
 app.use('/addresses', addressRoutes);
+app.use('/api-tokens', apiTokenRoutes);
 app.use('/reports', reportRoutes);
 app.use('/audit-logs', auditLogRoutes);
 

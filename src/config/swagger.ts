@@ -3,6 +3,10 @@
 // rotas em src/routes e os validators em src/validators.
 
 const bearerAuth = [{ bearerAuth: [] }];
+// Itens de security sao alternativos: JWT ou token de API. Vale nas leituras que
+// passam pelo authMiddleware (o token READ_ONLY so faz GET/HEAD e a cotacao).
+const bearerOrApiToken = [{ bearerAuth: [] }, { apiTokenAuth: [] }];
+const errorBody = { "application/json": { schema: { $ref: "#/components/schemas/Error" } } };
 
 // Catalogos usados nos schemas de papel e permissao (mesmos valores do codigo).
 const ROLES = ["ADMIN", "CUSTOMER", "CASHIER"];
@@ -35,7 +39,9 @@ export const swaggerSpec = {
         version: "1.0.0",
         description:
             "API de delivery/e-commerce do PedeAi. Autenticacao via JWT (Bearer). " +
-            "Rotas marcadas com cadeado exigem token; algumas exigem role ADMIN.",
+            "Rotas marcadas com cadeado exigem token; algumas exigem role ADMIN. " +
+            "Um ADMIN tambem pode usar token de API (`pedeai_...`, esquema apiTokenAuth), " +
+            "restrito a leitura.",
     },
     servers: [{ url: "/", description: "Servidor atual" }],
     tags: [
@@ -46,6 +52,7 @@ export const swaggerSpec = {
         { name: "Pedidos", description: "Pedidos e seus status" },
         { name: "Entrega", description: "Configuracao e calculo do frete" },
         { name: "Enderecos", description: "Enderecos salvos do proprio cliente" },
+        { name: "Tokens de API", description: "Tokens de API do proprio ADMIN (servidor MCP)" },
         { name: "Relatorios", description: "Indicadores do painel de gestao" },
         { name: "Auditoria", description: "Consulta de logs_auditoria (ADMIN)" },
         { name: "Infra", description: "Saude da API" },
@@ -56,6 +63,18 @@ export const swaggerSpec = {
                 type: "http",
                 scheme: "bearer",
                 bearerFormat: "JWT",
+            },
+            apiTokenAuth: {
+                type: "http",
+                scheme: "bearer",
+                bearerFormat: "pedeai_<43 caracteres base64url>",
+                description:
+                    "Token de API de um ADMIN, criado em POST /api-tokens. Mesmo header do JWT " +
+                    "(Authorization: Bearer pedeai_...). Escopo READ_ONLY: so GET e HEAD, mais " +
+                    "POST /delivery/quote; qualquer outra rota responde 403, inclusive /api-tokens. " +
+                    "Revogado, expirado, inexistente ou de dono que deixou de ser ADMIN ativo " +
+                    "responde 401 com a mesma mensagem. Nao vale em GET /auth/profile nem em " +
+                    "/auth/change-password. Limite proprio de 300 requisicoes por 15 minutos.",
             },
         },
         parameters: {
@@ -262,6 +281,39 @@ export const swaggerSpec = {
                     latitude: { type: "number", nullable: true, description: "So do GPS do aparelho; junto com longitude." },
                     longitude: { type: "number", nullable: true },
                 },
+            },
+            ApiToken: {
+                type: "object",
+                properties: {
+                    id: { type: "integer", example: 1 },
+                    name: { type: "string", maxLength: 60, example: "MCP Notebook" },
+                    prefix: { type: "string", description: "Inicio visivel do token, para reconhecer na lista.", example: "pedeai_ab12cd" },
+                    scope: { type: "string", enum: ["READ_ONLY", "OPERATIONS_WRITE"], example: "READ_ONLY" },
+                    expiresAt: { type: "string", format: "date-time", nullable: true },
+                    lastUsedAt: { type: "string", format: "date-time", nullable: true, description: "Atualizado no maximo uma vez por minuto." },
+                    revokedAt: { type: "string", format: "date-time", nullable: true },
+                    createdAt: { type: "string", format: "date-time" },
+                    active: { type: "boolean", description: "Calculado: nao revogado e nao expirado." },
+                },
+            },
+            ApiTokenInput: {
+                type: "object",
+                required: ["name"],
+                properties: {
+                    name: { type: "string", minLength: 1, maxLength: 60, example: "MCP Notebook" },
+                    expiresInDays: { type: "integer", minimum: 1, maximum: 365, nullable: true, description: "Ausente: nao expira (so revogando)." },
+                },
+            },
+            ApiTokenCreated: {
+                allOf: [
+                    { $ref: "#/components/schemas/ApiToken" },
+                    {
+                        type: "object",
+                        properties: {
+                            token: { type: "string", description: "Token puro. Aparece so nesta resposta; guarde-o agora.", example: "pedeai_ab12cd..." },
+                        },
+                    },
+                ],
             },
             CustomerAddress: {
                 allOf: [
@@ -640,7 +692,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Entrega"],
                 summary: "Regras de entrega (o ADMIN recebe tambem origem e valores)",
-                security: [{}, { bearerAuth: [] }],
+                security: [{}, ...bearerOrApiToken],
                 responses: { "200": { description: "{ config }; para o ADMIN e null antes do primeiro cadastro" } },
             },
             put: {
@@ -664,7 +716,7 @@ export const swaggerSpec = {
             post: {
                 tags: ["Entrega"],
                 summary: "Calcula o frete por endereco, endereco salvo ou localizacao",
-                security: [{}, { bearerAuth: [] }],
+                security: [{}, ...bearerOrApiToken],
                 requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["subtotal"], properties: {
                     subtotal: { type: "number" },
                     address: { type: "object", description: "street, number, city, state; neighborhood e zipCode opcionais" },
@@ -698,7 +750,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Enderecos"],
                 summary: "Lista os enderecos do cliente logado (principal primeiro)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 responses: {
                     "200": { description: "Lista", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/CustomerAddress" } } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
@@ -755,6 +807,57 @@ export const swaggerSpec = {
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "404": { description: "Inexistente ou de outra pessoa" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/api-tokens": {
+            get: {
+                tags: ["Tokens de API"],
+                summary: "Lista os tokens do proprio ADMIN, mais novos primeiro (sem o token nem o hash)",
+                description: "So sessao de JWT; token de API recebe 403.",
+                security: bearerAuth,
+                parameters: [{ $ref: "#/components/parameters/PageParam" }, { $ref: "#/components/parameters/LimitParam" }],
+                responses: {
+                    "200": { description: "Lista paginada", content: { "application/json": { schema: paginatedResponse("#/components/schemas/ApiToken") } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Nao e ADMIN ou a requisicao veio com token de API", content: errorBody },
+                    "429": { description: "Limite geral de requisicoes", content: errorBody },
+                },
+            },
+            post: {
+                tags: ["Tokens de API"],
+                summary: "Cria um token READ_ONLY e devolve o token puro uma unica vez",
+                description:
+                    "Ate 10 tokens ativos por ADMIN. Grava API_TOKEN_CREATED em logs_auditoria na mesma " +
+                    "transacao, sem o token nem o hash. So sessao de JWT; token de API recebe 403.",
+                security: bearerAuth,
+                requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/ApiTokenInput" } } } },
+                responses: {
+                    "201": { description: "Criado", content: { "application/json": { schema: { $ref: "#/components/schemas/ApiTokenCreated" } } } },
+                    "400": { description: "Limite de tokens ativos atingido", content: errorBody },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Nao e ADMIN ou a requisicao veio com token de API", content: errorBody },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { description: "Muitos tokens criados na ultima hora (20 por ADMIN)", content: errorBody },
+                },
+            },
+        },
+        "/api-tokens/{id}": {
+            delete: {
+                tags: ["Tokens de API"],
+                summary: "Revoga um token do proprio ADMIN (grava revokedAt; nao apaga)",
+                description:
+                    "Grava API_TOKEN_REVOKED em logs_auditoria na mesma transacao. Revogar de novo responde 204 " +
+                    "sem novo registro. So sessao de JWT; token de API recebe 403.",
+                security: bearerAuth,
+                parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
+                responses: {
+                    "204": { description: "Revogado" },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Nao e ADMIN ou a requisicao veio com token de API", content: errorBody },
+                    "404": { description: "Inexistente ou de outro ADMIN", content: errorBody },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { description: "Limite geral de requisicoes", content: errorBody },
                 },
             },
         },
@@ -817,7 +920,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Clientes"],
                 summary: "Lista clientes (paginado)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 description: "Sem o parametro status, lista apenas os clientes ATIVOS.",
                 parameters: [
                     { $ref: "#/components/parameters/PageParam" },
@@ -844,7 +947,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Clientes"],
                 summary: "Obtem um cliente por id",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 responses: {
                     "200": { description: "Cliente", content: { "application/json": { schema: { $ref: "#/components/schemas/Customer" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
@@ -1002,7 +1105,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Clientes"],
                 summary: "Lista as permissoes de um usuario (ADMIN)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 responses: {
                     "200": {
                         description: "Permissoes do papel, extras e efetivas",
@@ -1216,7 +1319,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Carrinho"],
                 summary: "Busca o carrinho do cliente autenticado",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 responses: {
                     "200": { description: "Carrinho do cliente" },
                     "401": { $ref: "#/components/responses/Unauthorized" },
@@ -1292,7 +1395,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Pedidos"],
                 summary: "Lista todos os pedidos (paginado, ADMIN)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 parameters: [
                     { $ref: "#/components/parameters/PageParam" },
                     { $ref: "#/components/parameters/LimitParam" },
@@ -1328,7 +1431,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Pedidos"],
                 summary: "Lista os pedidos do cliente autenticado (paginado)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 parameters: [
                     { $ref: "#/components/parameters/PageParam" },
                     { $ref: "#/components/parameters/LimitParam" },
@@ -1405,7 +1508,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Pedidos"],
                 summary: "Obtem um pedido por id (ADMIN)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 parameters: [
                     { name: "pedidoId", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
                 ],
