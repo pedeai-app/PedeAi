@@ -40,6 +40,15 @@ export class Product extends Model {
     })
     declare stock: number;
 
+    // Abaixo disto o painel de gestao avisa que e hora de repor. Zero desliga o aviso.
+    @Default(0)
+    @Column({
+        type: DataType.INTEGER,
+        allowNull: false,
+        field: 'estoqueMinimo',
+    })
+    declare minStock: number;
+
     @Column({
         type: DataType.STRING,
         allowNull: true,

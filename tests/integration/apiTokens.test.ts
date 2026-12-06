@@ -410,6 +410,8 @@ describe('Tokens de API (com banco)', () => {
             const session = await hit(jwtHeader);
             expect(session.status).toBe(404);
             expect(session.headers['ratelimit-limit']).not.toBe(String(API_TOKEN_REQUEST_LIMIT));
-        });
+            // Sao ~300 requisicoes em sequencia: os 5 s padrao do Jest nao bastam numa
+            // maquina carregada.
+        }, 60_000);
     });
 });

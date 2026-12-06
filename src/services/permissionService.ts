@@ -1,4 +1,4 @@
-import { UniqueConstraintError } from "sequelize";
+import { Transaction, UniqueConstraintError } from "sequelize";
 import { sequelize } from "../config/database";
 import { Customer } from "../models/Customer";
 import { UserPermission } from "../models/UserPermission";
@@ -7,6 +7,8 @@ import { Role } from "../enum/Role";
 import { AuditAction } from "../enum/AuditAction";
 import auditLogService from "./auditLogService";
 import { AccessError } from "./accessError";
+
+export const NOT_AN_OPERATOR = "PIN e permissões extras são só para ADMIN ou CASHIER. Altere o papel do usuário antes.";
 
 // Aceita o proprio Customer, cujo `id` o Sequelize tipa como opcional.
 interface PermissionHolder {
@@ -62,10 +64,12 @@ class PermissionService {
 
     async grant(customerId: number, permission: Permission, adminId: number) {
         return sequelize.transaction(async (transaction) => {
-            const customer = await this.findCustomer(customerId);
+            // Travado: uma troca de papel para CUSTOMER ao mesmo tempo apaga as
+            // extras, e a concessao nao pode entrar depois dela.
+            const customer = await this.findCustomer(customerId, transaction);
 
             if (customer.role === Role.CUSTOMER) {
-                throw new AccessError("INVALID", "Permissão extra só pode ser dada a ADMIN ou CASHIER.");
+                throw new AccessError("INVALID", NOT_AN_OPERATOR);
             }
 
             if (ROLE_PERMISSIONS[customer.role].includes(permission)) {
@@ -102,9 +106,19 @@ class PermissionService {
     // historico da concessao fica no log.
     async revoke(customerId: number, permission: Permission, adminId: number) {
         return sequelize.transaction(async (transaction) => {
+            // Travado como no grant: dois DELETE juntos esperam um pelo outro, e o
+            // segundo ja nao acha a permissao (404, sem log). A troca de papel para
+            // CUSTOMER tambem trava esta linha.
+            const customer = await this.findCustomer(customerId, transaction);
+
+            if (customer.role === Role.CUSTOMER) {
+                throw new AccessError("INVALID", NOT_AN_OPERATOR);
+            }
+
             const granted = await UserPermission.findOne({
                 where: { userId: customerId, permission },
                 transaction,
+                lock: transaction.LOCK.UPDATE,
             });
 
             if (!granted) {
@@ -129,8 +143,11 @@ class PermissionService {
         return Array.from(new Set([...fromRole, ...extras])).sort();
     }
 
-    private async findCustomer(customerId: number) {
-        const customer = await Customer.findByPk(customerId);
+    private async findCustomer(customerId: number, transaction?: Transaction) {
+        const customer = await Customer.findByPk(
+            customerId,
+            transaction ? { transaction, lock: transaction.LOCK.UPDATE } : {},
+        );
 
         if (!customer) {
             throw new AccessError("NOT_FOUND", "Cliente não encontrado.");

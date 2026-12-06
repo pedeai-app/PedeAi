@@ -7,9 +7,6 @@ import {
     updateCustomerValidator,
     idParamValidator,
     changeRoleValidator,
-    setPinValidator,
-    grantPermissionValidator,
-    revokePermissionValidator,
 } from '../validators/customerValidator';
 import { Role } from '../enum/Role';
 
@@ -26,13 +23,9 @@ router.put('/:id', validate(updateCustomerValidator), customerController.updateC
 router.post('/:id/reset-password', validate(idParamValidator), customerController.resetPassword);
 router.post('/:id/reactivate', validate(idParamValidator), customerController.reactivateCustomer);
 
-// Papel, PIN e permissoes: configuracao de quem trabalha na loja. Toda mudanca
-// grava em logs_auditoria na mesma transacao.
+// Papel de quem trabalha na loja; grava em logs_auditoria na mesma transacao. PIN
+// e permissoes extras ficam em /operators.
 router.put('/:id/role', validate(changeRoleValidator), customerController.changeRole);
-router.put('/:id/pin', validate(setPinValidator), customerController.setPin);
-router.get('/:id/permissions', validate(idParamValidator), customerController.listPermissions);
-router.post('/:id/permissions', validate(grantPermissionValidator), customerController.grantPermission);
-router.delete('/:id/permissions/:permission', validate(revokePermissionValidator), customerController.revokePermission);
 
 // Desativa em vez de apagar: as FKs de carrinhos e pedidos sao ON DELETE CASCADE.
 router.delete('/:id', validate(idParamValidator), customerController.deactivateCustomer);
