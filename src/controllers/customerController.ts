@@ -2,8 +2,6 @@ import {Request, Response} from 'express';
 import { CustomerService, CustomerFilters } from '../services/customerService';
 import { CustomerStatus } from '../enum/CustomerStatus';
 import { Role } from '../enum/Role';
-import { Permission } from '../enum/Permission';
-import permissionService from '../services/permissionService';
 import { AccessError, AccessErrorReason } from '../services/accessError';
 import { getPaginationParams, buildPaginatedResult } from '../utils/pagination';
 
@@ -117,45 +115,4 @@ return res.status(200).json(customerData);
             return respondAccessError(res, error);
         }
     }
-
-    async setPin(req: Request, res: Response) {
-        try {
-            await customerService.setPin(Number(req.params.id), req.body.pin, req.user!.id);
-            return res.status(204).send();
-        } catch (error) {
-            return respondAccessError(res, error);
-        }
-    }
-
-    async listPermissions(req: Request, res: Response) {
-        try {
-            const permissions = await permissionService.listPermissions(Number(req.params.id));
-            return res.status(200).json(permissions);
-        } catch (error) {
-            return respondAccessError(res, error);
-        }
-    }
-
-    async grantPermission(req: Request, res: Response) {
-        try {
-            const granted = await permissionService.grant(
-                Number(req.params.id),
-                req.body.permission as Permission,
-                req.user!.id,
-            );
-            return res.status(201).json(granted);
-        } catch (error) {
-            return respondAccessError(res, error);
-        }
-    }
-
-    async revokePermission(req: Request, res: Response) {
-        try {
-            await permissionService.revoke(Number(req.params.id), req.params.permission as Permission, req.user!.id);
-            return res.status(204).send();
-        } catch (error) {
-            return respondAccessError(res, error);
-        }
-    }
 }
-

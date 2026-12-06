@@ -6,6 +6,9 @@ const bearerAuth = [{ bearerAuth: [] }];
 
 // Catalogos usados nos schemas de papel e permissao (mesmos valores do codigo).
 const ROLES = ["ADMIN", "CUSTOMER", "CASHIER"];
+const PAYMENT_BASE_TYPES = ["CASH", "PIX", "DEBIT", "CREDIT"];
+const SETTLEMENT_TERM_UNITS = ["BUSINESS_DAYS", "CALENDAR_DAYS"];
+const PAYMENT_AVAILABILITY = ["COUNTER", "ONLINE", "BOTH"];
 const PERMISSIONS = [
     "OPEN_CASH_SESSION",
     "SELL",
@@ -46,6 +49,9 @@ export const swaggerSpec = {
         { name: "Pedidos", description: "Pedidos e seus status" },
         { name: "Entrega", description: "Configuracao e calculo do frete" },
         { name: "Enderecos", description: "Enderecos salvos do proprio cliente" },
+        { name: "Operadores", description: "PIN e permissoes extras de quem trabalha na loja (ADMIN)" },
+        { name: "Formas de pagamento", description: "Cadastro da gestao (MANAGE_REGISTRATIONS)" },
+        { name: "Feriados", description: "Cadastro da gestao (MANAGE_REGISTRATIONS)" },
         { name: "Infra", description: "Saude da API" },
     ],
     components: {
@@ -77,6 +83,13 @@ export const swaggerSpec = {
                 required: true,
                 description: "Identificador do recurso.",
                 schema: { type: "integer", minimum: 1 },
+            },
+            UuidPath: {
+                name: "id",
+                in: "path",
+                required: true,
+                description: "Identificador do registro (UUID gerado na origem: API ou PDV).",
+                schema: { type: "string", format: "uuid" },
             },
         },
         schemas: {
@@ -166,6 +179,90 @@ export const swaggerSpec = {
                     },
                 },
             },
+            Operator: {
+                type: "object",
+                properties: {
+                    id: { type: "integer", example: 3 },
+                    name: { type: "string", example: "Joao do Caixa" },
+                    email: { type: "string", example: "joao@jacobsbeer.com.br" },
+                    role: { type: "string", enum: ["ADMIN", "CASHIER"], example: "CASHIER" },
+                    hasPin: { type: "boolean", example: true, description: "Se ja tem PIN do balcao. O PIN e o hash nunca saem da API." },
+                    extraPermissions: {
+                        type: "array",
+                        description: "Permissoes concedidas alem das do papel.",
+                        items: { type: "string", enum: PERMISSIONS },
+                    },
+                },
+            },
+            PaymentMethod: {
+                type: "object",
+                properties: {
+                    id: { type: "string", format: "uuid" },
+                    name: { type: "string", example: "Credito Visa" },
+                    baseType: { type: "string", enum: PAYMENT_BASE_TYPES, example: "CREDIT" },
+                    feePercentage: { type: "number", example: 3.19, description: "Taxa da operadora, em percentual com duas casas." },
+                    settlementTerm: { type: "integer", example: 30, description: "Prazo ate o dinheiro cair na conta." },
+                    settlementTermUnit: { type: "string", enum: SETTLEMENT_TERM_UNITS, example: "CALENDAR_DAYS" },
+                    availableIn: { type: "string", enum: PAYMENT_AVAILABILITY, example: "BOTH" },
+                    active: { type: "boolean", example: true },
+                    createdBy: { type: "integer", nullable: true, example: 1 },
+                    origin: { type: "string", enum: ["API", "PDV"], example: "API" },
+                    createdAt: { type: "string", format: "date-time" },
+                    updatedAt: { type: "string", format: "date-time" },
+                },
+            },
+            // No POST, name e baseType sao obrigatorios e os demais tem padrao; no PUT
+            // tudo e opcional (atualizacao parcial) e o id nao e aceito.
+            PaymentMethodInput: {
+                type: "object",
+                properties: {
+                    id: {
+                        type: "string",
+                        format: "uuid",
+                        description:
+                            "So no POST, opcional: o id gerado na origem. Se ja estiver gravado, a API devolve o " +
+                            "registro existente (200), sem duplicar nem alterar.",
+                    },
+                    name: { type: "string", minLength: 1, maxLength: 60, example: "Credito Visa" },
+                    baseType: { type: "string", enum: PAYMENT_BASE_TYPES, example: "CREDIT" },
+                    feePercentage: {
+                        type: "number",
+                        minimum: 0,
+                        maximum: 100,
+                        default: 0,
+                        example: 3.19,
+                        description: "Arredondada em duas casas (1.005 vira 1.01).",
+                    },
+                    settlementTerm: { type: "integer", minimum: 0, maximum: 365, default: 0, example: 30 },
+                    settlementTermUnit: { type: "string", enum: SETTLEMENT_TERM_UNITS, default: "BUSINESS_DAYS" },
+                    availableIn: { type: "string", enum: PAYMENT_AVAILABILITY, default: "BOTH" },
+                    active: { type: "boolean", default: true },
+                },
+            },
+            Holiday: {
+                type: "object",
+                properties: {
+                    id: { type: "string", format: "uuid" },
+                    date: { type: "string", format: "date", example: "2027-04-21" },
+                    description: { type: "string", example: "Tiradentes" },
+                    createdBy: { type: "integer", nullable: true, example: 1 },
+                    origin: { type: "string", enum: ["API", "PDV"], example: "API" },
+                    createdAt: { type: "string", format: "date-time" },
+                    updatedAt: { type: "string", format: "date-time" },
+                },
+            },
+            HolidayInput: {
+                type: "object",
+                properties: {
+                    id: {
+                        type: "string",
+                        format: "uuid",
+                        description: "So no POST, opcional: o id gerado na origem. Se ja estiver gravado, devolve o existente (200).",
+                    },
+                    date: { type: "string", format: "date", example: "2027-04-21", description: "AAAA-MM-DD, unica. Obrigatoria no POST." },
+                    description: { type: "string", minLength: 1, maxLength: 100, example: "Tiradentes", description: "Obrigatoria no POST." },
+                },
+            },
             Product: {
                 type: "object",
                 properties: {
@@ -174,6 +271,11 @@ export const swaggerSpec = {
                     description: { type: "string", nullable: true, example: "Hamburguer artesanal" },
                     price: { type: "string", example: "25.90" },
                     stock: { type: "integer", example: 50 },
+                    minStock: {
+                        type: "integer",
+                        example: 6,
+                        description: "Estoque minimo: abaixo dele o painel avisa que e hora de repor. Zero desliga o aviso.",
+                    },
                     imageUrl: { type: "string", nullable: true, example: "https://imagens.jacobsbeer.com.br/produtos/1/a1b2c3d4e5f6-800.jpg" },
                     thumbnailUrl: {
                         type: "string",
@@ -207,6 +309,7 @@ export const swaggerSpec = {
                     description: { type: "string", example: "Hamburguer artesanal" },
                     price: { type: "number", format: "float", minimum: 0, example: 25.9 },
                     stock: { type: "integer", minimum: 0, example: 50 },
+                    minStock: { type: "integer", minimum: 0, maximum: 2147483647, default: 0, example: 6 },
                     imageUrl: { type: "string", format: "uri", example: "https://cdn/x.png" },
                     active: { type: "boolean", example: true },
                 },
@@ -408,6 +511,10 @@ export const swaggerSpec = {
             },
             Forbidden: {
                 description: "Sem permissao (requer role ADMIN)",
+                content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+            },
+            ForbiddenRegistrations: {
+                description: "Sem permissao (requer ADMIN ou a permissao MANAGE_REGISTRATIONS)",
                 content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
             },
             NotFound: {
@@ -835,14 +942,27 @@ export const swaggerSpec = {
                 },
             },
         },
-        "/customers/{id}/pin": {
+        "/operators": {
+            get: {
+                tags: ["Operadores"],
+                summary: "Lista os ADMIN e CASHIER ativos, com PIN e permissoes extras (ADMIN)",
+                security: bearerAuth,
+                responses: {
+                    "200": { description: "Operadores", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/Operator" } } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/Forbidden" },
+                },
+            },
+        },
+        "/operators/{id}/pin": {
             parameters: [{ $ref: "#/components/parameters/IdPath" }],
             put: {
-                tags: ["Clientes"],
-                summary: "Define o PIN do balcao de um ADMIN ou CASHIER (ADMIN)",
+                tags: ["Operadores"],
+                summary: "Define ou redefine o PIN do balcao de um ADMIN ou CASHIER (ADMIN)",
                 description:
-                    "O PIN e gravado em bcrypt e desce para o PDV na sincronizacao. Precisa ser unico entre os " +
-                    "usuarios ativos, porque o PDV entra so com o PIN. Grava PIN_CHANGED no log, sem o PIN.",
+                    "O PIN e gravado em bcrypt e desce para o PDV na sincronizacao; nunca e devolvido. Precisa ser " +
+                    "unico entre os operadores ativos, porque o PDV entra so com o PIN. Grava PIN_CHANGED no log, " +
+                    "sem o PIN nem o hash.",
                 security: bearerAuth,
                 requestBody: {
                     required: true,
@@ -851,7 +971,7 @@ export const swaggerSpec = {
                             schema: {
                                 type: "object",
                                 required: ["pin"],
-                                properties: { pin: { type: "string", pattern: "^\\d{4,8}$", example: "4821" } },
+                                properties: { pin: { type: "string", pattern: "^\\d{4,6}$", example: "4821" } },
                             },
                         },
                     },
@@ -862,22 +982,23 @@ export const swaggerSpec = {
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
                     "404": { $ref: "#/components/responses/NotFound" },
-                    "409": { $ref: "#/components/responses/Conflict" },
+                    "409": { description: "PIN ja usado por outro operador ativo", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
         },
-        "/customers/{id}/permissions": {
+        "/operators/{id}/permissions": {
             parameters: [{ $ref: "#/components/parameters/IdPath" }],
             get: {
-                tags: ["Clientes"],
-                summary: "Lista as permissoes de um usuario (ADMIN)",
+                tags: ["Operadores"],
+                summary: "Lista as permissoes de um operador (ADMIN)",
                 security: bearerAuth,
                 responses: {
                     "200": {
                         description: "Permissoes do papel, extras e efetivas",
                         content: { "application/json": { schema: { $ref: "#/components/schemas/UserPermissions" } } },
                     },
+                    "400": { description: "Usuario CUSTOMER nao e operador", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
                     "404": { $ref: "#/components/responses/NotFound" },
@@ -885,7 +1006,7 @@ export const swaggerSpec = {
                 },
             },
             post: {
-                tags: ["Clientes"],
+                tags: ["Operadores"],
                 summary: "Concede uma permissao extra a um ADMIN ou CASHIER (ADMIN)",
                 description: "Grava PERMISSION_GRANTED no log, na mesma transacao.",
                 security: bearerAuth,
@@ -907,25 +1028,191 @@ export const swaggerSpec = {
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
                     "404": { $ref: "#/components/responses/NotFound" },
-                    "409": { $ref: "#/components/responses/Conflict" },
+                    "409": { description: "Permissao ja concedida ou ja vem do papel", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
         },
-        "/customers/{id}/permissions/{permission}": {
+        "/operators/{id}/permissions/{permission}": {
             parameters: [
                 { $ref: "#/components/parameters/IdPath" },
                 { name: "permission", in: "path", required: true, schema: { type: "string", enum: PERMISSIONS } },
             ],
             delete: {
-                tags: ["Clientes"],
+                tags: ["Operadores"],
                 summary: "Revoga uma permissao extra (ADMIN)",
                 description: "Grava PERMISSION_REVOKED no log, na mesma transacao.",
                 security: bearerAuth,
                 responses: {
                     "204": { description: "Permissao revogada" },
+                    "400": { description: "Usuario CUSTOMER nao e operador", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/payment-methods": {
+            get: {
+                tags: ["Formas de pagamento"],
+                summary: "Lista as formas de pagamento",
+                security: bearerAuth,
+                parameters: [
+                    { name: "active", in: "query", description: "Filtra por ativas ou inativas. Ausente traz todas.", schema: { type: "string", enum: ["true", "false"] } },
+                ],
+                responses: {
+                    "200": { description: "Formas de pagamento, por nome", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/PaymentMethod" } } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                },
+            },
+            post: {
+                tags: ["Formas de pagamento"],
+                summary: "Cria uma forma de pagamento",
+                description:
+                    "Grava PAYMENT_METHOD_CREATED no log, na mesma transacao. O id e opcional; reenviar um id ja " +
+                    "gravado devolve o existente com 200, sem duplicar nem alterar.",
+                security: bearerAuth,
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: { allOf: [{ $ref: "#/components/schemas/PaymentMethodInput" }], required: ["name", "baseType"] } } },
+                },
+                responses: {
+                    "200": { description: "Id ja gravado: devolve o existente", content: { "application/json": { schema: { $ref: "#/components/schemas/PaymentMethod" } } } },
+                    "201": { description: "Criada", content: { "application/json": { schema: { $ref: "#/components/schemas/PaymentMethod" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/payment-methods/{id}": {
+            parameters: [{ $ref: "#/components/parameters/UuidPath" }],
+            get: {
+                tags: ["Formas de pagamento"],
+                summary: "Obtem uma forma de pagamento",
+                security: bearerAuth,
+                responses: {
+                    "200": { description: "Forma de pagamento", content: { "application/json": { schema: { $ref: "#/components/schemas/PaymentMethod" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+            put: {
+                tags: ["Formas de pagamento"],
+                summary: "Altera uma forma de pagamento (parcial)",
+                description:
+                    "Grava PAYMENT_METHOD_UPDATED no log com o antes e o depois, na mesma transacao. Sem mudanca, " +
+                    "nada e gravado. active=true reativa uma forma desativada.",
+                security: bearerAuth,
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: { $ref: "#/components/schemas/PaymentMethodInput" } } },
+                },
+                responses: {
+                    "200": { description: "Alterada", content: { "application/json": { schema: { $ref: "#/components/schemas/PaymentMethod" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+            delete: {
+                tags: ["Formas de pagamento"],
+                summary: "Desativa uma forma de pagamento",
+                description:
+                    "Nao apaga: vendas vao apontar para a forma usada. Marca active=false e grava " +
+                    "PAYMENT_METHOD_DEACTIVATED no log. Desativar o que ja esta inativo nao muda nada.",
+                security: bearerAuth,
+                responses: {
+                    "200": { description: "Desativada", content: { "application/json": { schema: { $ref: "#/components/schemas/PaymentMethod" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/holidays": {
+            get: {
+                tags: ["Feriados"],
+                summary: "Lista os feriados, por data",
+                security: bearerAuth,
+                parameters: [
+                    { name: "year", in: "query", description: "So os feriados deste ano.", schema: { type: "integer", minimum: 2000, maximum: 2100 } },
+                ],
+                responses: {
+                    "200": { description: "Feriados", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/Holiday" } } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+            post: {
+                tags: ["Feriados"],
+                summary: "Cadastra um feriado",
+                description:
+                    "Grava HOLIDAY_CREATED no log, na mesma transacao. O id e opcional; reenviar um id ja gravado " +
+                    "devolve o existente com 200. A data e unica.",
+                security: bearerAuth,
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: { allOf: [{ $ref: "#/components/schemas/HolidayInput" }], required: ["date", "description"] } } },
+                },
+                responses: {
+                    "200": { description: "Id ja gravado: devolve o existente", content: { "application/json": { schema: { $ref: "#/components/schemas/Holiday" } } } },
+                    "201": { description: "Cadastrado", content: { "application/json": { schema: { $ref: "#/components/schemas/Holiday" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "409": { description: "Ja existe um feriado nesta data", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/holidays/{id}": {
+            parameters: [{ $ref: "#/components/parameters/UuidPath" }],
+            get: {
+                tags: ["Feriados"],
+                summary: "Obtem um feriado",
+                security: bearerAuth,
+                responses: {
+                    "200": { description: "Feriado", content: { "application/json": { schema: { $ref: "#/components/schemas/Holiday" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+            put: {
+                tags: ["Feriados"],
+                summary: "Altera um feriado (parcial)",
+                description: "Grava HOLIDAY_UPDATED no log com o antes e o depois, na mesma transacao.",
+                security: bearerAuth,
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: { $ref: "#/components/schemas/HolidayInput" } } },
+                },
+                responses: {
+                    "200": { description: "Alterado", content: { "application/json": { schema: { $ref: "#/components/schemas/Holiday" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "409": { description: "Ja existe um feriado nesta data", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+            delete: {
+                tags: ["Feriados"],
+                summary: "Apaga um feriado",
+                description: "Feriado e configuracao e nada aponta para ele. Grava HOLIDAY_DELETED no log com o que ele era.",
+                security: bearerAuth,
+                responses: {
+                    "204": { description: "Apagado" },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
                     "404": { $ref: "#/components/responses/NotFound" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },

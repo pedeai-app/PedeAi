@@ -1,4 +1,4 @@
-import { UniqueConstraintError } from "sequelize";
+import { Transaction, UniqueConstraintError } from "sequelize";
 import { sequelize } from "../config/database";
 import { Customer } from "../models/Customer";
 import { UserPermission } from "../models/UserPermission";
@@ -52,10 +52,12 @@ class PermissionService {
 
     async grant(customerId: number, permission: Permission, adminId: number) {
         return sequelize.transaction(async (transaction) => {
-            const customer = await this.findCustomer(customerId);
+            // Travado: uma troca de papel para CUSTOMER ao mesmo tempo apaga as
+            // extras, e a concessao nao pode entrar depois dela.
+            const customer = await this.findCustomer(customerId, transaction);
 
             if (customer.role === Role.CUSTOMER) {
-                throw new AccessError("INVALID", "Permissão extra só pode ser dada a ADMIN ou CASHIER.");
+                throw new AccessError("INVALID", "Permissão extra só pode ser dada a ADMIN ou CASHIER. Altere o papel do usuário antes.");
             }
 
             if (ROLE_PERMISSIONS[customer.role].includes(permission)) {
@@ -115,8 +117,11 @@ class PermissionService {
         });
     }
 
-    private async findCustomer(customerId: number) {
-        const customer = await Customer.findByPk(customerId);
+    private async findCustomer(customerId: number, transaction?: Transaction) {
+        const customer = await Customer.findByPk(
+            customerId,
+            transaction ? { transaction, lock: transaction.LOCK.UPDATE } : {},
+        );
 
         if (!customer) {
             throw new AccessError("NOT_FOUND", "Cliente não encontrado.");

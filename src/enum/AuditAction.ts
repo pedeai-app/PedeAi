@@ -9,9 +9,13 @@ export enum AuditAction {
     DELIVERY_CONFIG_CHANGED = 'DELIVERY_CONFIG_CHANGED',
     PERMISSION_GRANTED = 'PERMISSION_GRANTED',
     PERMISSION_REVOKED = 'PERMISSION_REVOKED',
+    PAYMENT_METHOD_CREATED = 'PAYMENT_METHOD_CREATED',
+    PAYMENT_METHOD_UPDATED = 'PAYMENT_METHOD_UPDATED',
+    PAYMENT_METHOD_DEACTIVATED = 'PAYMENT_METHOD_DEACTIVATED',
+    HOLIDAY_CREATED = 'HOLIDAY_CREATED',
+    HOLIDAY_UPDATED = 'HOLIDAY_UPDATED',
+    HOLIDAY_DELETED = 'HOLIDAY_DELETED',
 }
 
-export enum AuditOrigin {
-    API = 'API',
-    PDV = 'PDV',
-}
+// O log usa a mesma origem dos outros registros que viajam na sincronizacao.
+export { Origin as AuditOrigin } from './Origin';

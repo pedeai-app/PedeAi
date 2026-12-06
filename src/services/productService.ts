@@ -6,7 +6,7 @@ import { AVAILABLE_FILTER } from './productAvailability';
 import productImageService from './productImageService';
 import { OrderItem } from '../models/OrderItem';
 
-const ALLOWED_FIELDS = ["name", "description", "price", "stock", "imageUrl", "active", "categoryId"] as const;
+const ALLOWED_FIELDS = ["name", "description", "price", "stock", "minStock", "imageUrl", "active", "categoryId"] as const;
 
 export class ProductInUseError extends Error {
     constructor() {
@@ -31,6 +31,7 @@ class ProductService {
         description?: string;
         price: number;
         stock: number;
+        minStock?: number;
         imageUrl?: string;
         active?: boolean;
         categoryId?: number;
@@ -92,6 +93,7 @@ class ProductService {
             description?: string;
             price: number;
             stock: number;
+            minStock?: number;
             imageUrl?: string;
             active?: boolean;
             categoryId?: number;

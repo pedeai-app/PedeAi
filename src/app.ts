@@ -13,6 +13,9 @@ import orderRoutes from "./routes/orderRoutes";
 import authRoutes from "./routes/authRoutes"
 import deliveryRoutes from "./routes/deliveryRoutes";
 import addressRoutes from './routes/addressRoutes';
+import paymentMethodRoutes from './routes/paymentMethodRoutes';
+import holidayRoutes from './routes/holidayRoutes';
+import operatorRoutes from './routes/operatorRoutes';
 import { notFoundHandler, errorHandler } from "./middlewares/errorHandler";
 
 const app = express();
@@ -52,6 +55,9 @@ app.use('/orders', orderRoutes);
 app.use('/auth', authRoutes);
 app.use('/delivery', deliveryRoutes);
 app.use('/addresses', addressRoutes);
+app.use('/payment-methods', paymentMethodRoutes);
+app.use('/holidays', holidayRoutes);
+app.use('/operators', operatorRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
