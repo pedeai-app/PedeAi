@@ -15,6 +15,8 @@ export enum AuditAction {
     HOLIDAY_CREATED = 'HOLIDAY_CREATED',
     HOLIDAY_UPDATED = 'HOLIDAY_UPDATED',
     HOLIDAY_DELETED = 'HOLIDAY_DELETED',
+    API_TOKEN_CREATED = 'API_TOKEN_CREATED',
+    API_TOKEN_REVOKED = 'API_TOKEN_REVOKED',
 }
 
 // O log usa a mesma origem dos outros registros que viajam na sincronizacao.
