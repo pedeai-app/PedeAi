@@ -15,6 +15,7 @@ import { DeliveryAddress } from "./delivery/routingProvider";
 import { DeliveryType } from "../enum/DeliveryType";
 import { formatAddress } from "../utils/formatAddress";
 import addressService from "./addressService";
+import { toCents } from "../utils/money";
 
 export interface CheckoutInput {
     invoiceCpf?: string | null;
@@ -26,7 +27,6 @@ export interface CheckoutInput {
 
 const PICKUP_ADDRESS = "Retirada na loja";
 
-const toCents = (value: number) => Math.round(value * 100) / 100;
 const brl = (value: number) => `R$ ${value.toFixed(2).replace(".", ",")}`;
 
 // Pedido de entrega so fecha quando a loja entrega ali; mapa fora do ar ou endereco

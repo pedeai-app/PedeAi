@@ -1,0 +1,232 @@
+import request from 'supertest';
+import app from '../../src/app';
+import { Customer } from '../../src/models/Customer';
+import { UserPermission } from '../../src/models/UserPermission';
+import { Permission } from '../../src/enum/Permission';
+import { OrderStatus } from '../../src/enum/OrderStatus';
+import { addDays, todayInStore } from '../../src/utils/storeTime';
+import {
+    createAdmin,
+    createCashier,
+    createCustomer,
+    createOrder,
+    createProduct,
+    tokenFor,
+} from './helpers/factories';
+
+function dashboard(customer: Customer, query = '') {
+    return request(app)
+        .get(`/reports/dashboard${query}`)
+        .set({ Authorization: `Bearer ${tokenFor(customer)}` });
+}
+
+// A loja fica em UTC-3 (sem horario de verao desde 2019): 02:30Z e 23:30 do dia anterior.
+const NOVEMBER = '?from=2026-11-01&to=2026-11-30';
+
+describe('Acesso ao dashboard', () => {
+
+    it('exige token', async () => {
+        const res = await request(app).get('/reports/dashboard');
+
+        expect(res.status).toBe(401);
+    });
+
+    it('recusa CUSTOMER', async () => {
+        const customer = await createCustomer();
+
+        expect((await dashboard(customer)).status).toBe(403);
+    });
+
+    it('recusa CASHIER sem VIEW_REPORTS', async () => {
+        const cashier = await createCashier();
+
+        expect((await dashboard(cashier)).status).toBe(403);
+    });
+
+    it('libera CASHIER com VIEW_REPORTS concedida', async () => {
+        const admin = await createAdmin();
+        const cashier = await createCashier();
+        await UserPermission.create({ userId: cashier.id, permission: Permission.VIEW_REPORTS, grantedBy: admin.id });
+
+        const res = await dashboard(cashier);
+
+        expect(res.status).toBe(200);
+        expect(res.body.pdv).toBeNull();
+    });
+});
+
+describe('Numeros do dashboard', () => {
+
+    it('soma as vendas do periodo no fuso da loja, sem cancelados, em centavos', async () => {
+        const admin = await createAdmin();
+        const customer = await createCustomer();
+        const beer = await createProduct({ name: 'Cerveja', price: 10 });
+        const candy = await createProduct({ name: 'Bala', price: 0.1 });
+        const wine = await createProduct({ name: 'Vinho', price: 100 });
+
+        await createOrder(customer, [{ product: beer, quantity: 2 }], {
+            status: OrderStatus.CONFIRMED, createdAt: new Date('2026-11-10T15:00:00Z'), deliveryFee: 5.01,
+        });
+        // Frete a combinar: nao soma no frete.
+        await createOrder(customer, [{ product: candy, quantity: 3 }], {
+            status: OrderStatus.DELIVERED, createdAt: new Date('2026-11-20T15:00:00Z'), deliveryFee: null,
+        });
+        // Pedido antigo, sem subtotal: o total dele e de produtos.
+        await createOrder(customer, [{ product: beer, quantity: 1 }], {
+            status: OrderStatus.PENDING, createdAt: new Date('2026-11-15T15:00:00Z'), legacy: true,
+        });
+        await createOrder(customer, [{ product: wine, quantity: 50 }], {
+            status: OrderStatus.CANCELLED, createdAt: new Date('2026-11-12T15:00:00Z'),
+        });
+        // 30/11 23:30 na loja: entra.
+        await createOrder(customer, [{ product: candy, quantity: 1 }], {
+            status: OrderStatus.DELIVERED, createdAt: new Date('2026-12-01T02:30:00Z'),
+        });
+        // 31/10 23:30 e 01/12 00:00 na loja: ficam fora.
+        await createOrder(customer, [{ product: wine, quantity: 100 }], {
+            status: OrderStatus.DELIVERED, createdAt: new Date('2026-11-01T02:30:00Z'),
+        });
+        await createOrder(customer, [{ product: wine, quantity: 100 }], {
+            status: OrderStatus.DELIVERED, createdAt: new Date('2026-12-01T03:00:00Z'),
+        });
+
+        const res = await dashboard(admin, NOVEMBER);
+
+        expect(res.status).toBe(200);
+        expect(res.body.period).toEqual({ from: '2026-11-01', to: '2026-11-30', timeZone: 'America/Sao_Paulo' });
+        expect(res.body.online.revenue).toEqual({ products: 30.4, deliveryFees: 5.01, total: 35.41 });
+        expect(res.body.online.orderCount).toBe(4);
+        // 35,41 / 4 = 8,8525: arredonda em centavos.
+        expect(res.body.online.averageTicket).toBe(8.85);
+        expect(res.body.online.ordersByStatus).toEqual({
+            PENDING: 1,
+            CONFIRMED: 1,
+            PREPARING: 0,
+            OUT_FOR_DELIVERY: 0,
+            DELIVERED: 2,
+            CANCELLED: 1,
+        });
+        expect(res.body.online.topProducts).toEqual([
+            { productId: candy.id, name: 'Bala', quantity: 4, revenue: 0.4 },
+            { productId: beer.id, name: 'Cerveja', quantity: 3, revenue: 30 },
+        ]);
+    });
+
+    it('sem pedidos, zera tudo sem dividir por zero', async () => {
+        const admin = await createAdmin();
+
+        const res = await dashboard(admin, NOVEMBER);
+
+        expect(res.status).toBe(200);
+        expect(res.body.online.revenue).toEqual({ products: 0, deliveryFees: 0, total: 0 });
+        expect(res.body.online.orderCount).toBe(0);
+        expect(res.body.online.averageTicket).toBe(0);
+        expect(res.body.online.topProducts).toEqual([]);
+    });
+
+    it('limita o top a 10 produtos, do mais vendido para o menos', async () => {
+        const admin = await createAdmin();
+        const customer = await createCustomer();
+        const products = [];
+        for (let i = 1; i <= 11; i += 1) {
+            products.push(await createProduct({ name: `Produto ${String(i).padStart(2, '0')}` }));
+        }
+        await createOrder(
+            customer,
+            products.map((product, i) => ({ product, quantity: i + 1 })),
+            { createdAt: new Date('2026-11-10T15:00:00Z') },
+        );
+
+        const res = await dashboard(admin, NOVEMBER);
+
+        expect(res.body.online.topProducts).toHaveLength(10);
+        expect(res.body.online.topProducts[0].name).toBe('Produto 11');
+        expect(res.body.online.topProducts.map((p: { name: string }) => p.name)).not.toContain('Produto 01');
+    });
+
+    it('sem periodo, usa os ultimos 30 dias contando hoje', async () => {
+        const admin = await createAdmin();
+        const customer = await createCustomer();
+        const product = await createProduct({ price: 12.5 });
+        await createOrder(customer, [{ product, quantity: 2 }]);
+
+        const res = await dashboard(admin);
+
+        const today = todayInStore();
+        expect(res.status).toBe(200);
+        expect(res.body.period).toEqual({ from: addDays(today, -29), to: today, timeZone: 'America/Sao_Paulo' });
+        expect(res.body.online.revenue.total).toBe(25);
+    });
+
+    it('lista estoque zerado e baixo dos ativos e conta os sem foto', async () => {
+        const admin = await createAdmin();
+        const zero = await createProduct({ name: 'Zero', stock: 0, imageUrl: 'https://img/zero.jpg' });
+        const negative = await createProduct({ name: 'Negativo', stock: -2 });
+        await createProduct({ name: 'Inativo', stock: 0, active: false });
+        const five = await createProduct({ name: 'Cinco', stock: 5 });
+        const one = await createProduct({ name: 'Um', stock: 1 });
+        await createProduct({ name: 'Seis', stock: 6, imageUrl: '' });
+        await createProduct({ name: 'Cheio', stock: 10, imageUrl: 'https://img/cheio.jpg' });
+
+        const res = await dashboard(admin, NOVEMBER);
+
+        expect(res.status).toBe(200);
+        expect(res.body.stockAlerts).toEqual({
+            lowStockThreshold: 5,
+            outOfStock: {
+                total: 2,
+                items: [
+                    { id: negative.id, name: 'Negativo', stock: -2 },
+                    { id: zero.id, name: 'Zero', stock: 0 },
+                ],
+            },
+            lowStock: {
+                total: 2,
+                items: [
+                    { id: one.id, name: 'Um', stock: 1 },
+                    { id: five.id, name: 'Cinco', stock: 5 },
+                ],
+            },
+        });
+        // Negativo, Cinco, Um e Seis (texto vazio conta como sem foto).
+        expect(res.body.productsWithoutImage).toBe(4);
+        expect(res.body.pdv).toBeNull();
+    });
+});
+
+describe('Validacao do periodo do dashboard', () => {
+
+    it.each([
+        ['data que nao existe', '?from=2026-02-30&to=2026-03-01'],
+        ['formato errado', '?from=01/11/2026&to=2026-11-30'],
+        ['data final antes da inicial', '?from=2026-11-30&to=2026-11-01'],
+        ['periodo acima de 366 dias', '?from=2025-01-01&to=2026-01-02'],
+        ['so a data inicial', '?from=2026-11-01'],
+        ['so a data final', '?to=2026-11-30'],
+        ['data repetida (array)', '?from=2026-11-01&from=2026-11-02&to=2026-11-30'],
+        ['data final em array', '?from=2026-11-01&to=2026-11-29&to=2026-11-30'],
+    ])('recusa %s com 422', async (_case, query) => {
+        const admin = await createAdmin();
+
+        const res = await dashboard(admin, query);
+
+        expect(res.status).toBe(422);
+        expect(res.body.errors.length).toBeGreaterThan(0);
+    });
+
+    it('aceita exatamente 366 dias', async () => {
+        const admin = await createAdmin();
+
+        const res = await dashboard(admin, '?from=2024-01-01&to=2024-12-31');
+
+        expect(res.status).toBe(200);
+    });
+
+    it('aceita um dia so', async () => {
+        const admin = await createAdmin();
+
+        const res = await dashboard(admin, '?from=2026-11-30&to=2026-11-30');
+
+        expect(res.status).toBe(200);
+    });
+});
