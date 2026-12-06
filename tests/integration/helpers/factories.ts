@@ -4,7 +4,10 @@ import { Cart } from '../../../src/models/Cart';
 import { Customer } from '../../../src/models/Customer';
 import { CartItem } from '../../../src/models/CartItem';
 import { Product } from '../../../src/models/Product';
+import { Order } from '../../../src/models/Order';
+import { OrderItem } from '../../../src/models/OrderItem';
 import { Role } from '../../../src/enum/Role';
+import { OrderStatus } from '../../../src/enum/OrderStatus';
 
 // Fabricas de dados para os testes. Existem para que montar o cenario de um
 // teste custe uma linha: sem elas, testar "finalizar pedido" exige vinte linhas
@@ -72,6 +75,56 @@ export async function createCartWith(
     });
 
     return cart;
+}
+
+export interface OrderLine {
+    product: Product;
+    quantity: number;
+    // Preco gravado no item; sem ele, o preco atual do produto.
+    unitPrice?: number;
+}
+
+interface OrderOptions {
+    status?: OrderStatus;
+    createdAt?: Date;
+    // Nulo = a combinar. `undefined` = sem frete (0).
+    deliveryFee?: number | null;
+    // Pedido de antes da entrega no checkout: sem subtotal nem frete gravados.
+    legacy?: boolean;
+}
+
+// Pedido ja fechado, direto no banco, com data e status escolhidos. O checkout
+// de verdade tem teste proprio; aqui o que importa e o cenario dos relatorios.
+export async function createOrder(
+    customer: Customer,
+    lines: OrderLine[],
+    { status = OrderStatus.PENDING, createdAt, deliveryFee = 0, legacy = false }: OrderOptions = {},
+): Promise<Order> {
+    const subtotal = Math.round(
+        lines.reduce((sum, line) => sum + (line.unitPrice ?? Number(line.product.price)) * line.quantity * 100, 0),
+    ) / 100;
+
+    const order = await Order.create({
+        customerId: customer.id,
+        customerName: customer.name,
+        deliveryAddress: customer.address,
+        status,
+        productsSubtotal: legacy ? null : subtotal,
+        deliveryFee: legacy ? null : deliveryFee,
+        totalAmount: Math.round((subtotal + (legacy ? 0 : deliveryFee ?? 0)) * 100) / 100,
+        ...(createdAt ? { createdAt } : {}),
+    });
+
+    for (const line of lines) {
+        await OrderItem.create({
+            orderId: order.id,
+            productId: line.product.id,
+            quantity: line.quantity,
+            unitPrice: line.unitPrice ?? line.product.price,
+        });
+    }
+
+    return order;
 }
 
 export function tokenFor(customer: Customer): string {

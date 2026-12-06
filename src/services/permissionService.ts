@@ -37,6 +37,16 @@ class PermissionService {
         return extra !== null;
     }
 
+    // Tudo o que o usuario pode, na mesma regra do hasPermission: o papel mais as
+    // extras gravadas no banco. E o que o site usa para montar menu e guards.
+    async effectivePermissions(user: PermissionHolder): Promise<Permission[]> {
+        const extras = user.id === undefined
+            ? []
+            : await UserPermission.findAll({ where: { userId: user.id }, attributes: ["permission"] });
+
+        return this.merge(ROLE_PERMISSIONS[user.role] ?? [], extras.map((e) => e.permission));
+    }
+
     async listPermissions(customerId: number) {
         const customer = await this.findCustomer(customerId);
 
@@ -47,7 +57,7 @@ class PermissionService {
         });
 
         const fromRole = [...ROLE_PERMISSIONS[customer.role]];
-        const effective = Array.from(new Set([...fromRole, ...extras.map((e) => e.permission)])).sort();
+        const effective = this.merge(fromRole, extras.map((e) => e.permission));
 
         return { role: customer.role, fromRole, extra: extras, effective };
     }
@@ -127,6 +137,10 @@ class PermissionService {
                 transaction,
             );
         });
+    }
+
+    private merge(fromRole: readonly Permission[], extras: Permission[]): Permission[] {
+        return Array.from(new Set([...fromRole, ...extras])).sort();
     }
 
     private async findCustomer(customerId: number, transaction?: Transaction) {

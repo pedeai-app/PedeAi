@@ -132,6 +132,7 @@ describe('Sessao e perfil (com banco)', () => {
                 address: customer.address,
                 role: Role.CUSTOMER,
                 temporaryPassword: false,
+                effectivePermissions: [],
             },
         });
     });

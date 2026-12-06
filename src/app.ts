@@ -16,6 +16,8 @@ import addressRoutes from './routes/addressRoutes';
 import paymentMethodRoutes from './routes/paymentMethodRoutes';
 import holidayRoutes from './routes/holidayRoutes';
 import operatorRoutes from './routes/operatorRoutes';
+import reportRoutes from './routes/reportRoutes';
+import auditLogRoutes from './routes/auditLogRoutes';
 import { notFoundHandler, errorHandler } from "./middlewares/errorHandler";
 
 const app = express();
@@ -58,6 +60,8 @@ app.use('/addresses', addressRoutes);
 app.use('/payment-methods', paymentMethodRoutes);
 app.use('/holidays', holidayRoutes);
 app.use('/operators', operatorRoutes);
+app.use('/reports', reportRoutes);
+app.use('/audit-logs', auditLogRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
