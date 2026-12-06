@@ -1,6 +1,6 @@
 import { body } from "express-validator";
 import { PaymentAvailability, PaymentBaseType, SettlementTermUnit } from "../enum/PaymentMethod";
-import { oneOf, optionalUuidBody, single, text, uuidParam } from "./validationRules";
+import { oneOf, optionalUuidBody, single, someKnownField, text, uuidParam } from "./validationRules";
 
 const MAX_SETTLEMENT_TERM = 365;
 
@@ -29,7 +29,12 @@ export const createPaymentMethodValidator = [
     ...paymentMethodRules(true),
 ];
 
+const UPDATABLE_FIELDS = [
+    "name", "baseType", "feePercentage", "settlementTerm", "settlementTermUnit", "availableIn", "active",
+];
+
 export const updatePaymentMethodValidator = [
     ...paymentMethodIdValidator,
+    someKnownField(UPDATABLE_FIELDS),
     ...paymentMethodRules(false),
 ];

@@ -121,7 +121,7 @@ class HolidayService {
                 await auditLogService.record({
                     action: AuditAction.HOLIDAY_UPDATED,
                     createdBy: userId,
-                    details: { holidayId: id, before, after: toData(holiday) },
+                    details: { holidayId: holiday.id, before, after: toData(holiday) },
                 }, transaction);
 
                 return holiday;
@@ -149,7 +149,7 @@ class HolidayService {
             await auditLogService.record({
                 action: AuditAction.HOLIDAY_DELETED,
                 createdBy: userId,
-                details: { holidayId: id, before, after: null },
+                details: { holidayId: holiday.id, before, after: null },
             }, transaction);
         });
     }

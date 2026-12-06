@@ -81,6 +81,43 @@ describe('Feriados', () => {
         });
     });
 
+    it('PUT sem corpo ou so com campos desconhecidos e 422, nao 500', async () => {
+        const admin = await createAdmin();
+        const created = await request(app).post('/holidays').set(auth(admin)).send(tiradentes);
+
+        const empty = await request(app).put(`/holidays/${created.body.id}`).set(auth(admin));
+        const unknown = await request(app).put(`/holidays/${created.body.id}`).set(auth(admin)).send({ origin: 'PDV' });
+
+        expect([empty.status, unknown.status]).toEqual([422, 422]);
+        expect(await logsOf(AuditAction.HOLIDAY_UPDATED)).toHaveLength(0);
+    });
+
+    it('o log guarda o id gravado, mesmo com a URL em maiusculas', async () => {
+        const admin = await createAdmin();
+        const created = await request(app).post('/holidays').set(auth(admin)).send(tiradentes);
+        const upper = String(created.body.id).toUpperCase();
+
+        await request(app).put(`/holidays/${upper}`).set(auth(admin)).send({ description: 'Mudou' });
+        await request(app).delete(`/holidays/${upper}`).set(auth(admin));
+
+        const [updated] = await logsOf(AuditAction.HOLIDAY_UPDATED);
+        const [deleted] = await logsOf(AuditAction.HOLIDAY_DELETED);
+        expect(updated.details).toMatchObject({ holidayId: created.body.id });
+        expect(deleted.details).toMatchObject({ holidayId: created.body.id });
+    });
+
+    it.each([['1999-12-31'], ['2101-01-01'], ['0000-01-01']])('recusa ano fora de 2000 a 2100: %p', async (date) => {
+        const admin = await createAdmin();
+        const created = await request(app).post('/holidays').set(auth(admin)).send(tiradentes);
+
+        const posted = await request(app).post('/holidays').set(auth(admin)).send({ date, description: 'Fora' });
+        const put = await request(app).put(`/holidays/${created.body.id}`).set(auth(admin)).send({ date });
+
+        expect([posted.status, put.status]).toEqual([422, 422]);
+        expect(posted.body.errors[0].mensagem).toBe('O ano deve estar entre 2000 e 2100.');
+        expect(await Holiday.count()).toBe(1);
+    });
+
     it('apaga e o log guarda o que ele era', async () => {
         const admin = await createAdmin();
         const created = await request(app).post('/holidays').set(auth(admin)).send(tiradentes);

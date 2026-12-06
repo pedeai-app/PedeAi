@@ -8,13 +8,11 @@ import { Permission } from "../enum/Permission";
 import { Role } from "../enum/Role";
 import { AuditAction } from "../enum/AuditAction";
 import auditLogService from "./auditLogService";
-import permissionService from "./permissionService";
+import permissionService, { NOT_AN_OPERATOR } from "./permissionService";
 import { AccessError } from "./accessError";
 
 // Quem trabalha na loja: so estes papeis tem PIN e permissao extra.
 const OPERATOR_ROLES = [Role.ADMIN, Role.CASHIER];
-
-const NOT_AN_OPERATOR = "PIN e permissões extras são só para ADMIN ou CASHIER. Altere o papel do usuário antes.";
 
 export interface OperatorSummary {
     id: number;
@@ -59,14 +57,13 @@ class OperatorService {
         return permissionService.listPermissions(id);
     }
 
-    // O permissionService ja recusa CUSTOMER, trava o usuario e grava o log na
-    // mesma transacao.
+    // O permissionService recusa CUSTOMER, trava o usuario e grava o log na mesma
+    // transacao, tanto ao conceder quanto ao revogar.
     async grantPermission(id: number, permission: Permission, adminId: number) {
         return permissionService.grant(id, permission, adminId);
     }
 
     async revokePermission(id: number, permission: Permission, adminId: number) {
-        await this.findOperator(id);
         return permissionService.revoke(id, permission, adminId);
     }
 

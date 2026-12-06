@@ -142,6 +142,32 @@ describe('Formas de pagamento', () => {
         });
     });
 
+    it('PUT sem corpo ou so com campos desconhecidos e 422, nao 500', async () => {
+        const admin = await createAdmin();
+        const created = await request(app).post('/payment-methods').set(auth(admin)).send(credit);
+
+        const empty = await request(app).put(`/payment-methods/${created.body.id}`).set(auth(admin));
+        const unknown = await request(app).put(`/payment-methods/${created.body.id}`).set(auth(admin)).send({ origin: 'PDV' });
+
+        expect([empty.status, unknown.status]).toEqual([422, 422]);
+        expect(empty.body.errors[0].mensagem).toMatch(/ao menos um campo/);
+        expect(await logsOf(AuditAction.PAYMENT_METHOD_UPDATED)).toHaveLength(0);
+    });
+
+    it('o log guarda o id gravado, mesmo com a URL em maiusculas', async () => {
+        const admin = await createAdmin();
+        const created = await request(app).post('/payment-methods').set(auth(admin)).send(credit);
+        const upper = String(created.body.id).toUpperCase();
+
+        await request(app).put(`/payment-methods/${upper}`).set(auth(admin)).send({ name: 'Mudou' });
+        await request(app).delete(`/payment-methods/${upper}`).set(auth(admin));
+
+        const [updated] = await logsOf(AuditAction.PAYMENT_METHOD_UPDATED);
+        const [deactivated] = await logsOf(AuditAction.PAYMENT_METHOD_DEACTIVATED);
+        expect(updated.details).toMatchObject({ paymentMethodId: created.body.id });
+        expect(deactivated.details).toMatchObject({ paymentMethodId: created.body.id });
+    });
+
     it('alteracao sem mudanca nao vai para o log', async () => {
         const admin = await createAdmin();
         const created = await request(app).post('/payment-methods').set(auth(admin)).send(credit);

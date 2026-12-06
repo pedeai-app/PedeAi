@@ -232,6 +232,20 @@ describe('Permissoes extras', () => {
         expect([listed.status, revoked.status]).toEqual([400, 400]);
     });
 
+    it('dois DELETE simultaneos da mesma permissao: um revoga e loga, o outro e 404', async () => {
+        const admin = await createAdmin();
+        const cashier = await createCashier();
+        await UserPermission.create({ userId: cashier.id, permission: Permission.VIEW_REPORTS, grantedBy: admin.id });
+
+        const results = await Promise.all([1, 2].map(() =>
+            request(app).delete(`/operators/${cashier.id}/permissions/VIEW_REPORTS`).set(auth(admin)),
+        ));
+
+        expect(results.map((res) => res.status).sort()).toEqual([204, 404]);
+        expect(await UserPermission.count()).toBe(0);
+        expect(await logsOf(AuditAction.PERMISSION_REVOKED)).toHaveLength(1);
+    });
+
     it('revogar o que o operador nao tem e 404', async () => {
         const admin = await createAdmin();
         const cashier = await createCashier();

@@ -24,6 +24,17 @@ export const oneOf = (name: string, label: string, values: string[], required: b
 export const uuidParam = (label: string) =>
     param("id").isUUID().withMessage(`O id ${label} deve ser um UUID válido.`);
 
+// PUT de atualizacao parcial: todo campo e opcional, entao sem esta regra um PUT
+// sem corpo (no Express 5 o req.body fica undefined) ou so com campos desconhecidos
+// passaria pelo validator. Exige um objeto com ao menos um campo conhecido; o que
+// nao estiver na lista e ignorado pelo service.
+export const someKnownField = (fields: readonly string[]) =>
+    body()
+        .custom((value) =>
+            typeof value === "object" && value !== null && !Array.isArray(value)
+            && fields.some((field) => value[field] !== undefined))
+        .withMessage(`Envie ao menos um campo para alterar: ${fields.join(", ")}.`);
+
 // Tabelas que nascem na API e no PDV: o id so e aceito no create, porque quem
 // cria (o PDV) gera o seu.
 export const optionalUuidBody = (label: string) =>

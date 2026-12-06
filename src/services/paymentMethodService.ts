@@ -125,7 +125,7 @@ class PaymentMethodService {
             await auditLogService.record({
                 action: AuditAction.PAYMENT_METHOD_UPDATED,
                 createdBy: userId,
-                details: { paymentMethodId: id, before, after: toData(paymentMethod) },
+                details: { paymentMethodId: paymentMethod.id, before, after: toData(paymentMethod) },
             }, transaction);
 
             return paymentMethod;
@@ -151,7 +151,7 @@ class PaymentMethodService {
             await auditLogService.record({
                 action: AuditAction.PAYMENT_METHOD_DEACTIVATED,
                 createdBy: userId,
-                details: { paymentMethodId: id, before, after: toData(paymentMethod) },
+                details: { paymentMethodId: paymentMethod.id, before, after: toData(paymentMethod) },
             }, transaction);
 
             return paymentMethod;

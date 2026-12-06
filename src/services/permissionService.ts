@@ -8,6 +8,8 @@ import { AuditAction } from "../enum/AuditAction";
 import auditLogService from "./auditLogService";
 import { AccessError } from "./accessError";
 
+export const NOT_AN_OPERATOR = "PIN e permissões extras são só para ADMIN ou CASHIER. Altere o papel do usuário antes.";
+
 // Aceita o proprio Customer, cujo `id` o Sequelize tipa como opcional.
 interface PermissionHolder {
     id?: number;
@@ -57,7 +59,7 @@ class PermissionService {
             const customer = await this.findCustomer(customerId, transaction);
 
             if (customer.role === Role.CUSTOMER) {
-                throw new AccessError("INVALID", "Permissão extra só pode ser dada a ADMIN ou CASHIER. Altere o papel do usuário antes.");
+                throw new AccessError("INVALID", NOT_AN_OPERATOR);
             }
 
             if (ROLE_PERMISSIONS[customer.role].includes(permission)) {
@@ -94,9 +96,19 @@ class PermissionService {
     // historico da concessao fica no log.
     async revoke(customerId: number, permission: Permission, adminId: number) {
         return sequelize.transaction(async (transaction) => {
+            // Travado como no grant: dois DELETE juntos esperam um pelo outro, e o
+            // segundo ja nao acha a permissao (404, sem log). A troca de papel para
+            // CUSTOMER tambem trava esta linha.
+            const customer = await this.findCustomer(customerId, transaction);
+
+            if (customer.role === Role.CUSTOMER) {
+                throw new AccessError("INVALID", NOT_AN_OPERATOR);
+            }
+
             const granted = await UserPermission.findOne({
                 where: { userId: customerId, permission },
                 transaction,
+                lock: transaction.LOCK.UPDATE,
             });
 
             if (!granted) {
