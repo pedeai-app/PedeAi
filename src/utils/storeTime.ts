@@ -22,9 +22,18 @@ export function daysInRange(from: string, to: string): number {
     return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS) + 1;
 }
 
+// Faixa de anos aceita. O Date do JavaScript aceita o ano 0000, que o tipo date do
+// Postgres nao tem (vira 500 no CAST); e a loja nao tem nada antes de 2000.
+const MIN_YEAR = 2000;
+const MAX_YEAR = 2100;
+
 // Rejeita 2026-02-30: o Date "corrige" para 02 de marco, entao a volta nao bate.
 export function isCalendarDate(value: string): boolean {
     if (!DATE_ONLY.test(value)) {
+        return false;
+    }
+    const year = Number(value.slice(0, 4));
+    if (year < MIN_YEAR || year > MAX_YEAR) {
         return false;
     }
     const parsed = Date.parse(`${value}T00:00:00Z`);

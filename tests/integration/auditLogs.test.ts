@@ -116,6 +116,7 @@ describe('Listagem dos logs de auditoria', () => {
         ['acao em minusculas', '?action=login_failed'],
         ['acao em array', '?action=LOGIN_FAILED&action=LOGIN_SUCCEEDED'],
         ['data invalida', '?from=2026-13-01'],
+        ['ano 0000', '?to=0000-01-01'],
         ['data em array', '?from=2026-11-01&from=2026-11-02'],
         ['data final antes da inicial', '?from=2026-11-10&to=2026-11-09'],
         ['pagina zero', '?page=0'],

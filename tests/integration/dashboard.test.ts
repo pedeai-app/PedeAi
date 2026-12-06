@@ -198,6 +198,9 @@ describe('Validacao do periodo do dashboard', () => {
 
     it.each([
         ['data que nao existe', '?from=2026-02-30&to=2026-03-01'],
+        // O Date aceita o ano 0000; o date do Postgres nao (era 500).
+        ['ano 0000', '?from=0000-01-01&to=0000-01-01'],
+        ['ano fora da faixa', '?from=2101-01-01&to=2101-01-02'],
         ['formato errado', '?from=01/11/2026&to=2026-11-30'],
         ['data final antes da inicial', '?from=2026-11-30&to=2026-11-01'],
         ['periodo acima de 366 dias', '?from=2025-01-01&to=2026-01-02'],
