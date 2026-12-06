@@ -1,0 +1,173 @@
+import { QueryTypes } from "sequelize";
+import { sequelize } from "../config/database";
+import { OrderStatus } from "../enum/OrderStatus";
+import { toCents } from "../utils/money";
+import { STORE_TIME_ZONE } from "../utils/storeTime";
+
+// Pedido cancelado nao e venda. Os demais contam desde o PENDING: o painel mostra
+// a demanda do periodo, e esperar o DELIVERED esconderia o movimento do dia.
+export const REVENUE_STATUSES: readonly OrderStatus[] = Object.values(OrderStatus)
+    .filter((status) => status !== OrderStatus.CANCELLED);
+
+// Limiar fixo de estoque baixo. Passa a usar `produtos.estoqueMinimo` de cada
+// produto quando a coluna existir (issue do estoque minimo).
+export const LOW_STOCK_THRESHOLD = 5;
+
+export const TOP_PRODUCTS_LIMIT = 10;
+
+// Quantos produtos cada alerta lista; o total vem a parte, para o painel dizer
+// "e mais N" sem trazer o catalogo inteiro.
+export const STOCK_ALERT_LIMIT = 50;
+
+// Datas YYYY-MM-DD, as duas inclusive, contadas no fuso da loja.
+export interface DateRange {
+    from: string;
+    to: string;
+}
+
+// Intervalo semiaberto [inicio do `from`, inicio do dia seguinte ao `to`), os dois
+// no relogio da loja. Comparar a coluna crua, sem funcao em volta, deixa o
+// Postgres usar o indice de pedidos(createdAt, status).
+const ORDER_IN_RANGE = `
+    p."createdAt" >= (CAST(:from AS date)::timestamp AT TIME ZONE :timeZone)
+    AND p."createdAt" < ((CAST(:to AS date) + 1)::timestamp AT TIME ZONE :timeZone)`;
+
+interface RevenueRow {
+    orderCount: number;
+    products: string;
+    deliveryFees: string;
+    total: string;
+}
+
+interface StatusRow {
+    status: OrderStatus;
+    count: number;
+}
+
+interface TopProductRow {
+    productId: number;
+    name: string;
+    quantity: number;
+    revenue: string;
+}
+
+interface StockRow {
+    id: number;
+    name: string;
+    stock: number;
+    total: number;
+}
+
+class ReportService {
+
+    // Tudo agregado no banco: nenhuma consulta traz pedido para a memoria.
+    async dashboard(range: DateRange) {
+        const replacements = {
+            ...range,
+            timeZone: STORE_TIME_ZONE,
+            revenueStatuses: [...REVENUE_STATUSES],
+        };
+
+        // Produtos: pedido anterior a entrega no checkout nao tem subtotal, e o
+        // total dele era so de produtos. Frete nulo e "a combinar" e nao entrou
+        // no total, por isso conta como zero.
+        const [revenue, byStatus, topProducts, outOfStock, lowStock, withoutImage] = await Promise.all([
+            this.select<RevenueRow>(`
+                SELECT COUNT(*)::int AS "orderCount",
+                       COALESCE(SUM(COALESCE(p."subtotalProdutos", p."valorTotal")), 0) AS "products",
+                       COALESCE(SUM(COALESCE(p."taxaEntrega", 0)), 0) AS "deliveryFees",
+                       COALESCE(SUM(p."valorTotal"), 0) AS "total"
+                  FROM pedidos p
+                 WHERE ${ORDER_IN_RANGE}
+                   AND p.status IN (:revenueStatuses)`, replacements),
+
+            this.select<StatusRow>(`
+                SELECT p.status AS "status", COUNT(*)::int AS "count"
+                  FROM pedidos p
+                 WHERE ${ORDER_IN_RANGE}
+                 GROUP BY p.status`, replacements),
+
+            this.select<TopProductRow>(`
+                SELECT i."produtoId" AS "productId",
+                       pr.nome AS "name",
+                       SUM(i.quantidade)::int AS "quantity",
+                       SUM(i.quantidade * i."precoUnitario") AS "revenue"
+                  FROM itens_pedido i
+                  JOIN pedidos p ON p.id = i."pedidoId"
+                  JOIN produtos pr ON pr.id = i."produtoId"
+                 WHERE ${ORDER_IN_RANGE}
+                   AND p.status IN (:revenueStatuses)
+                 GROUP BY i."produtoId", pr.nome
+                 ORDER BY SUM(i.quantidade) DESC, pr.nome ASC
+                 LIMIT :limit`, { ...replacements, limit: TOP_PRODUCTS_LIMIT }),
+
+            this.stockAlert(`estoque <= 0`),
+            this.stockAlert(`estoque > 0 AND estoque <= :threshold`),
+
+            this.select<{ count: number }>(`
+                SELECT COUNT(*)::int AS "count"
+                  FROM produtos
+                 WHERE ativo AND ("imagemUrl" IS NULL OR "imagemUrl" = '')`),
+        ]);
+
+        const totals = revenue[0];
+        const total = toCents(Number(totals.total));
+
+        const ordersByStatus = Object.fromEntries(
+            Object.values(OrderStatus).map((status) => [status, 0]),
+        ) as Record<OrderStatus, number>;
+        for (const row of byStatus) {
+            ordersByStatus[row.status] = row.count;
+        }
+
+        return {
+            period: { ...range, timeZone: STORE_TIME_ZONE },
+            online: {
+                revenue: {
+                    products: toCents(Number(totals.products)),
+                    deliveryFees: toCents(Number(totals.deliveryFees)),
+                    total,
+                },
+                orderCount: totals.orderCount,
+                averageTicket: totals.orderCount > 0 ? toCents(total / totals.orderCount) : 0,
+                ordersByStatus,
+                topProducts: topProducts.map((row) => ({
+                    productId: row.productId,
+                    name: row.name,
+                    quantity: row.quantity,
+                    revenue: toCents(Number(row.revenue)),
+                })),
+            },
+            stockAlerts: {
+                lowStockThreshold: LOW_STOCK_THRESHOLD,
+                outOfStock,
+                lowStock,
+            },
+            productsWithoutImage: withoutImage[0].count,
+            // Reservado para as vendas do balcao (Onda 3, sincronizacao do PDV).
+            pdv: null,
+        };
+    }
+
+    // Produtos ativos na condicao, do menor estoque para o maior. O COUNT(*) OVER()
+    // devolve o total junto, numa consulta so.
+    private async stockAlert(condition: string) {
+        const rows = await this.select<StockRow>(`
+            SELECT id AS "id", nome AS "name", estoque AS "stock", COUNT(*) OVER()::int AS "total"
+              FROM produtos
+             WHERE ativo AND ${condition}
+             ORDER BY estoque ASC, nome ASC
+             LIMIT :limit`, { threshold: LOW_STOCK_THRESHOLD, limit: STOCK_ALERT_LIMIT });
+
+        return {
+            total: rows[0]?.total ?? 0,
+            items: rows.map(({ id, name, stock }) => ({ id, name, stock })),
+        };
+    }
+
+    private select<T extends object>(sql: string, replacements: Record<string, unknown> = {}) {
+        return sequelize.query<T>(sql, { replacements, type: QueryTypes.SELECT });
+    }
+}
+
+export default new ReportService();

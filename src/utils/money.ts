@@ -1,0 +1,3 @@
+// Dinheiro sempre arredondado para centavos antes de comparar ou devolver: em
+// ponto flutuante, 100 x 0,29 da 28,999...
+export const toCents = (value: number) => Math.round(value * 100) / 100;

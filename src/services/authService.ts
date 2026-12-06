@@ -8,6 +8,7 @@ import { CustomerStatus } from "../enum/CustomerStatus";
 import { Role } from "../enum/Role";
 import { AuditAction } from "../enum/AuditAction";
 import auditLogService, { AuditEntry } from "./auditLogService";
+import permissionService from "./permissionService";
 
 // Log de login nao pode derrubar o login: se o INSERT falhar, a pessoa entra (ou
 // recebe a recusa) igual, e a falha fica no console.
@@ -27,8 +28,9 @@ const PROFILE_FIELDS = ["name", "phone", "address"] as const;
 
 export type ProfileData = Partial<Record<(typeof PROFILE_FIELDS)[number], string>>;
 
-// O que o app guarda sobre quem entrou.
-function toProfile(customer: Customer) {
+// O que o app guarda sobre quem entrou. As permissoes efetivas vem do banco
+// (papel + extras), para o site montar menu e guards sem copiar ROLE_PERMISSIONS.
+async function toProfile(customer: Customer) {
     return {
         id: customer.id,
         name: customer.name,
@@ -39,6 +41,7 @@ function toProfile(customer: Customer) {
         // O app usa isto para obrigar a troca antes de seguir: a senha atual foi
         // definida pelo lojista, que a conhece.
         temporaryPassword: customer.temporaryPassword,
+        effectivePermissions: await permissionService.effectivePermissions(customer),
     };
 }
 
@@ -141,7 +144,7 @@ class AuthService {
 
         return {
             token: sessionService.signToken(customer),
-            customer: toProfile(customer),
+            customer: await toProfile(customer),
         };
     }
 
@@ -152,12 +155,12 @@ class AuthService {
             throw new CustomerNotFoundError();
         }
 
-        return toProfile(customer);
+        return await toProfile(customer);
     }
 
     // Email e papel ficam de fora de proposito: tem caminho proprio.
     async updateProfile(customerId: number, data: ProfileData) {
-        return sequelize.transaction(async (transaction) => {
+        const customer = await sequelize.transaction(async (transaction) => {
             const customer = await Customer.findByPk(customerId, { transaction });
 
             if (!customer){
@@ -181,8 +184,11 @@ class AuthService {
                 );
             }
 
-            return toProfile(customer);
+            return customer;
         });
+
+        // Fora da transacao: as permissoes sao leitura e nao mudam aqui.
+        return toProfile(customer);
     }
 
     async changePassword(customerId: number, currentPassword: string, newPassword: string) {
