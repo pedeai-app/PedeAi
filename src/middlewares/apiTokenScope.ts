@@ -1,0 +1,69 @@
+import { Request, Response, NextFunction } from "express";
+import rateLimit from "express-rate-limit";
+import { ApiTokenScope } from "../enum/ApiTokenScope";
+import { hashApiToken, isApiTokenCredential, readCredential } from "../utils/apiTokenFormat";
+
+// Escopo READ_ONLY (ADR-0003): so leitura. POST entra apenas se estiver aqui, e
+// so consulta sem efeito colateral: a cotacao de frete nao grava nada.
+export const READ_ONLY_POST_ALLOWLIST: readonly string[] = ["/delivery/quote"];
+
+// Token nao gerencia token, em escopo nenhum: quem vaza um nao cria outro.
+const TOKEN_MANAGEMENT_PATH = "/api-tokens";
+
+const READ_METHODS = ["GET", "HEAD"];
+
+export const API_TOKEN_SCOPE_DENIED = "Este token de API só pode consultar.";
+
+// O roteador do Express ignora maiusculas e a barra final: "/Delivery/Quote/" cai
+// na mesma rota que "/delivery/quote". A comparacao normaliza do mesmo jeito.
+function normalizePath(originalUrl: string): string {
+    const [path] = originalUrl.split("?");
+    return path.toLowerCase().replace(/\/+$/, "") || "/";
+}
+
+export function isAllowedForScope(scope: ApiTokenScope, method: string, originalUrl: string): boolean {
+    const path = normalizePath(originalUrl);
+
+    if (path === TOKEN_MANAGEMENT_PATH || path.startsWith(`${TOKEN_MANAGEMENT_PATH}/`)) {
+        return false;
+    }
+    // Escrita ainda nao tem regra: nega tudo. A autenticacao ja recusa escopo que
+    // nao e READ_ONLY; isto e so para a regra nao abrir sozinha quando ele chegar.
+    if (scope !== ApiTokenScope.READ_ONLY) {
+        return false;
+    }
+    if (READ_METHODS.includes(method.toUpperCase())) {
+        return true;
+    }
+    return method.toUpperCase() === "POST" && READ_ONLY_POST_ALLOWLIST.includes(path);
+}
+
+function apiTokenCredential(req: Request): string | null {
+    const parsed = readCredential(req.headers.authorization);
+    return parsed && isApiTokenCredential(parsed.credential) ? parsed.credential : null;
+}
+
+// Ponto central do escopo, montado no app antes de todas as rotas. Olha so o
+// header, sem banco: qualquer requisicao com credencial `pedeai_` (valida ou nao)
+// fica restrita a leitura, inclusive em rota publica que nao autentica (login,
+// cadastro) e em rota com optionalAuth. Nenhuma rota precisa lembrar de chamar
+// isto. Como so existe READ_ONLY, a regra e a dele; o authMiddleware confere de
+// novo com o escopo gravado no token.
+export function restrictApiTokenScope(req: Request, res: Response, next: NextFunction) {
+    if (apiTokenCredential(req) && !isAllowedForScope(ApiTokenScope.READ_ONLY, req.method, req.originalUrl)) {
+        return res.status(403).json({ message: API_TOKEN_SCOPE_DENIED });
+    }
+    next();
+}
+
+// Contra loop de IA (ADR-0003, secao 5): limite proprio por token, alem do geral
+// por IP. A chave e o hash, para o token puro nao ficar na memoria do limitador.
+export const apiTokenLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 300,
+    skip: (req) => apiTokenCredential(req) === null,
+    keyGenerator: (req) => `api-token:${hashApiToken(apiTokenCredential(req) ?? "")}`,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: "Muitas requisicoes com este token. Tente novamente mais tarde." },
+});

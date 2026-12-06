@@ -97,6 +97,15 @@ no topo (padrão de `customerRoutes.ts`).
   depois do token → **401**; senha temporária → **403**. `req.user` leva o `role` do banco.
   Só `/auth/change-password` e `GET /auth/profile` usam `authAllowingTemporaryPassword`.
 - Quem muda senha grava `passwordChangedAt`.
+- **Token de API** (`tokens_api`, ADR-0003): Bearer que começa com `pedeai_` vai pelo
+  `apiTokenService.authenticate` — busca pelo hash SHA-256, exige não revogado, não
+  expirado e dono ativo, ADMIN e sem senha temporária; toda falha é **401** "Token
+  inválido". `req.user.tokenScope` marca a requisição. Escopo `READ_ONLY` imposto no
+  `restrictApiTokenScope` do `app.ts`, antes de todas as rotas: só GET/HEAD mais
+  `READ_ONLY_POST_ALLOWLIST` (`POST /delivery/quote`); o resto é **403**, inclusive
+  `/api-tokens`. POST novo na allowlist só se não grava nada. `optionalAuth` aceita o
+  token (é como o MCP cota frete); `authAllowingTemporaryPassword` recusa (**401**).
+  Rota que só a sessão do JWT usa leva `rejectApiToken`.
 - O id do dono vem **sempre** de `req.user!.id` — **nunca** aceitar `customerId` vindo do
   body ou da query. Toda operação de carrinho/pedido do cliente é escopada por ele.
 - Roles: `ADMIN`, `CUSTOMER` e `CASHIER` (enum na coluna `role` de `clientes`).

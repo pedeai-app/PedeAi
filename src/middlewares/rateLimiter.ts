@@ -86,3 +86,15 @@ export const checkoutLimiter = rateLimit({
     legacyHeaders: false,
     message: { message: "Muitas tentativas de fechar o pedido. Tente novamente em alguns minutos." },
 });
+
+// Criacao de token de API: rara para uma pessoa real. Conta por admin (vem depois
+// do authMiddleware) e conta tambem as bem-sucedidas: o que se quer conter e a
+// fabrica de tokens, alem do limite de ativos no service.
+export const apiTokenCreationLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 20,
+    keyGenerator: (req) => `admin:${req.user!.id}`,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { message: "Muitos tokens criados. Tente novamente mais tarde." },
+});

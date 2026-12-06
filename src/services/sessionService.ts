@@ -3,6 +3,7 @@ import { JWT_SECRET } from "../config/auth";
 import { Customer } from "../models/Customer";
 import { CustomerStatus } from "../enum/CustomerStatus";
 import { Role } from "../enum/Role";
+import { ApiTokenScope } from "../enum/ApiTokenScope";
 
 export interface TokenPayload {
     id: number;
@@ -15,6 +16,8 @@ export interface Session {
     id: number;
     role: Role;
     temporaryPassword: boolean;
+    // So quando a requisicao veio com token de API; ausente na sessao do JWT.
+    tokenScope?: ApiTokenScope;
 }
 
 type TokenOwner = Pick<Customer, "id" | "role" | "passwordChangedAt">;
