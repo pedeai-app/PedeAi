@@ -581,6 +581,7 @@ export const swaggerSpec = {
                                 id: { type: "integer", example: 12 },
                                 name: { type: "string", example: "IPA 500ml" },
                                 stock: { type: "integer", example: 0 },
+                                minStock: { type: "integer", description: "Estoque minimo do produto (0 = sem minimo proprio)", example: 0 },
                             },
                         },
                     },
@@ -639,9 +640,9 @@ export const swaggerSpec = {
                     },
                     stockAlerts: {
                         type: "object",
-                        description: "Produtos ativos. O limiar de estoque baixo e fixo ate existir o estoque minimo por produto.",
+                        description: "Produtos ativos. Estoque baixo: de 1 ate o estoque minimo do produto; produto com minimo 0 usa lowStockThreshold.",
                         properties: {
-                            lowStockThreshold: { type: "integer", example: 5 },
+                            lowStockThreshold: { type: "integer", description: "Limiar dos produtos sem estoque minimo (minimo 0)", example: 5 },
                             outOfStock: { $ref: "#/components/schemas/StockAlert" },
                             lowStock: { $ref: "#/components/schemas/StockAlert" },
                         },

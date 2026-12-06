@@ -9,9 +9,10 @@ import { STORE_TIME_ZONE } from "../utils/storeTime";
 export const REVENUE_STATUSES: readonly OrderStatus[] = Object.values(OrderStatus)
     .filter((status) => status !== OrderStatus.CANCELLED);
 
-// Limiar fixo de estoque baixo. Passa a usar `produtos.estoqueMinimo` de cada
-// produto quando a coluna existir (issue do estoque minimo).
+// Estoque baixo: ate o estoque minimo do produto (produtos.estoqueMinimo). Produto
+// com minimo 0, o padrao de quem ainda nao foi configurado, usa este limiar.
 export const LOW_STOCK_THRESHOLD = 5;
+const LOW_STOCK_LIMIT_SQL = `CASE WHEN "estoqueMinimo" > 0 THEN "estoqueMinimo" ELSE :threshold END`;
 
 export const TOP_PRODUCTS_LIMIT = 10;
 
@@ -55,6 +56,7 @@ interface StockRow {
     id: number;
     name: string;
     stock: number;
+    minStock: number;
     total: number;
 }
 
@@ -102,7 +104,7 @@ class ReportService {
                  LIMIT :limit`, { ...replacements, limit: TOP_PRODUCTS_LIMIT }),
 
             this.stockAlert(`estoque <= 0`),
-            this.stockAlert(`estoque > 0 AND estoque <= :threshold`),
+            this.stockAlert(`estoque > 0 AND estoque <= ${LOW_STOCK_LIMIT_SQL}`),
 
             this.select<{ count: number }>(`
                 SELECT COUNT(*)::int AS "count"
@@ -153,7 +155,8 @@ class ReportService {
     // devolve o total junto, numa consulta so.
     private async stockAlert(condition: string) {
         const rows = await this.select<StockRow>(`
-            SELECT id AS "id", nome AS "name", estoque AS "stock", COUNT(*) OVER()::int AS "total"
+            SELECT id AS "id", nome AS "name", estoque AS "stock", "estoqueMinimo" AS "minStock",
+                   COUNT(*) OVER()::int AS "total"
               FROM produtos
              WHERE ativo AND ${condition}
              ORDER BY estoque ASC, nome ASC
@@ -161,7 +164,7 @@ class ReportService {
 
         return {
             total: rows[0]?.total ?? 0,
-            items: rows.map(({ id, name, stock }) => ({ id, name, stock })),
+            items: rows.map(({ id, name, stock, minStock }) => ({ id, name, stock, minStock })),
         };
     }
 
