@@ -15,6 +15,8 @@ import authRoutes from "./routes/authRoutes"
 import deliveryRoutes from "./routes/deliveryRoutes";
 import addressRoutes from './routes/addressRoutes';
 import apiTokenRoutes from './routes/apiTokenRoutes';
+import reportRoutes from './routes/reportRoutes';
+import auditLogRoutes from './routes/auditLogRoutes';
 import { notFoundHandler, errorHandler } from "./middlewares/errorHandler";
 
 const app = express();
@@ -58,6 +60,8 @@ app.use('/auth', authRoutes);
 app.use('/delivery', deliveryRoutes);
 app.use('/addresses', addressRoutes);
 app.use('/api-tokens', apiTokenRoutes);
+app.use('/reports', reportRoutes);
+app.use('/audit-logs', auditLogRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

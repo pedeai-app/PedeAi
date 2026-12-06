@@ -53,6 +53,8 @@ export const swaggerSpec = {
         { name: "Entrega", description: "Configuracao e calculo do frete" },
         { name: "Enderecos", description: "Enderecos salvos do proprio cliente" },
         { name: "Tokens de API", description: "Tokens de API do proprio ADMIN (servidor MCP)" },
+        { name: "Relatorios", description: "Indicadores do painel de gestao" },
+        { name: "Auditoria", description: "Consulta de logs_auditoria (ADMIN)" },
         { name: "Infra", description: "Saude da API" },
     ],
     components: {
@@ -404,26 +406,37 @@ export const swaggerSpec = {
                     password: { type: "string", example: "senha123" },
                 },
             },
+            // Perfil de quem entrou: o mesmo no login, no GET e no PUT /auth/profile.
+            Profile: {
+                type: "object",
+                properties: {
+                    id: { type: "integer", example: 1 },
+                    name: { type: "string", example: "Admin" },
+                    email: { type: "string", example: "admin@pedeai.com" },
+                    phone: { type: "string", example: "41999999999" },
+                    address: { type: "string", example: "Rua A, 100" },
+                    role: { type: "string", enum: ROLES, example: "ADMIN" },
+                    temporaryPassword: {
+                        type: "boolean",
+                        description: "true quando a senha foi redefinida pelo lojista. O app deve exigir a troca antes de seguir.",
+                        example: false,
+                    },
+                    effectivePermissions: {
+                        type: "array",
+                        description:
+                            "Tudo o que o usuario pode: as permissoes do papel mais as extras de permissoes_usuario, " +
+                            "lidas do banco na hora, em ordem alfabetica. O site monta menu e guards com isto; " +
+                            "a API confere de novo em cada rota.",
+                        items: { type: "string", enum: PERMISSIONS },
+                        example: ["CASH_MOVEMENTS", "OPEN_CASH_SESSION", "SELL"],
+                    },
+                },
+            },
             AuthResponse: {
                 type: "object",
                 properties: {
                     token: { type: "string", example: "eyJhbGciOiJIUzI1NiIsIn..." },
-                    customer: {
-                        type: "object",
-                        properties: {
-                            id: { type: "integer", example: 1 },
-                            name: { type: "string", example: "Admin" },
-                            email: { type: "string", example: "admin@pedeai.com" },
-                            phone: { type: "string", example: "41999999999" },
-                            address: { type: "string", example: "Rua A, 100" },
-                            role: { type: "string", example: "ADMIN" },
-                            temporaryPassword: {
-                                type: "boolean",
-                                description: "true quando a senha foi redefinida pelo lojista. O app deve exigir a troca antes de seguir.",
-                                example: false,
-                            },
-                        },
-                    },
+                    customer: { $ref: "#/components/schemas/Profile" },
                 },
             },
             CartItemInput: {
@@ -452,6 +465,105 @@ export const swaggerSpec = {
                     },
                 },
             },
+            StockAlert: {
+                type: "object",
+                properties: {
+                    total: { type: "integer", description: "Quantos produtos estao na condicao", example: 3 },
+                    items: {
+                        type: "array",
+                        description: "Ate 50, do menor estoque para o maior (empate por nome)",
+                        items: {
+                            type: "object",
+                            properties: {
+                                id: { type: "integer", example: 12 },
+                                name: { type: "string", example: "IPA 500ml" },
+                                stock: { type: "integer", example: 0 },
+                            },
+                        },
+                    },
+                },
+            },
+            Dashboard: {
+                type: "object",
+                properties: {
+                    period: {
+                        type: "object",
+                        properties: {
+                            from: { type: "string", format: "date", example: "2026-11-07" },
+                            to: { type: "string", format: "date", example: "2026-12-06" },
+                            timeZone: { type: "string", example: "America/Sao_Paulo" },
+                        },
+                    },
+                    online: {
+                        type: "object",
+                        properties: {
+                            revenue: {
+                                type: "object",
+                                description:
+                                    "Soma dos pedidos que contam como venda (todos menos CANCELLED), em reais com 2 casas. " +
+                                    "products usa subtotalProdutos; em pedido antigo, sem essa coluna, usa o valorTotal. " +
+                                    "deliveryFees soma taxaEntrega; frete nulo (a combinar) conta zero.",
+                                properties: {
+                                    products: { type: "number", example: 1520.4 },
+                                    deliveryFees: { type: "number", example: 84 },
+                                    total: { type: "number", example: 1604.4 },
+                                },
+                            },
+                            orderCount: { type: "integer", description: "Pedidos que contam como venda", example: 32 },
+                            averageTicket: { type: "number", description: "total / orderCount, em centavos; 0 sem pedidos", example: 50.14 },
+                            ordersByStatus: {
+                                type: "object",
+                                description: "Todos os pedidos do periodo por status, cancelados inclusive. Status sem pedido vem com 0.",
+                                properties: Object.fromEntries(
+                                    ["PENDING", "CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]
+                                        .map((status) => [status, { type: "integer", example: 0 }]),
+                                ),
+                            },
+                            topProducts: {
+                                type: "array",
+                                description: "Os 10 mais vendidos por quantidade, nos pedidos que contam como venda",
+                                items: {
+                                    type: "object",
+                                    properties: {
+                                        productId: { type: "integer", example: 12 },
+                                        name: { type: "string", example: "IPA 500ml" },
+                                        quantity: { type: "integer", example: 40 },
+                                        revenue: { type: "number", description: "quantidade x preco unitario gravado no item", example: 596 },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    stockAlerts: {
+                        type: "object",
+                        description: "Produtos ativos. O limiar de estoque baixo e fixo ate existir o estoque minimo por produto.",
+                        properties: {
+                            lowStockThreshold: { type: "integer", example: 5 },
+                            outOfStock: { $ref: "#/components/schemas/StockAlert" },
+                            lowStock: { $ref: "#/components/schemas/StockAlert" },
+                        },
+                    },
+                    productsWithoutImage: { type: "integer", description: "Produtos ativos sem foto", example: 7 },
+                    pdv: {
+                        type: "object",
+                        nullable: true,
+                        description: "Reservado para as vendas do balcao (Onda 3). Por ora sempre null.",
+                        example: null,
+                    },
+                },
+            },
+            AuditLog: {
+                type: "object",
+                properties: {
+                    id: { type: "string", format: "uuid" },
+                    action: { type: "string", example: "LOGIN_FAILED" },
+                    userId: { type: "integer", nullable: true, description: "A quem o registro se refere", example: 3 },
+                    createdBy: { type: "integer", nullable: true, description: "Quem estava logado", example: 1 },
+                    details: { type: "object", nullable: true, example: { permission: "VIEW_REPORTS" } },
+                    origin: { type: "string", enum: ["API", "PDV"], example: "API" },
+                    createdAt: { type: "string", format: "date-time" },
+                },
+            },
         },
         responses: {
             Unauthorized: {
@@ -477,6 +589,10 @@ export const swaggerSpec = {
                         schema: { $ref: "#/components/schemas/ValidationError" },
                     },
                 },
+            },
+            TooManyRequests: {
+                description: "Limite geral da API excedido (600 requisicoes a cada 15 minutos por IP)",
+                content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
             },
         },
     },
@@ -751,7 +867,14 @@ export const swaggerSpec = {
                 summary: "Retorna o cadastro de quem esta autenticado",
                 security: bearerAuth,
                 responses: {
-                    "200": { description: "{ customer: { id, name, email, phone, address, role, temporaryPassword } }" },
+                    "200": {
+                        description: "Cadastro e permissoes efetivas",
+                        content: {
+                            "application/json": {
+                                schema: { type: "object", properties: { customer: { $ref: "#/components/schemas/Profile" } } },
+                            },
+                        },
+                    },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                 },
             },
@@ -775,7 +898,14 @@ export const swaggerSpec = {
                     },
                 },
                 responses: {
-                    "200": { description: "{ customer } atualizado" },
+                    "200": {
+                        description: "Cadastro atualizado, com as permissoes efetivas",
+                        content: {
+                            "application/json": {
+                                schema: { type: "object", properties: { customer: { $ref: "#/components/schemas/Profile" } } },
+                            },
+                        },
+                    },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": {
                         description: "Senha temporaria pendente de troca",
@@ -1409,6 +1539,87 @@ export const swaggerSpec = {
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/reports/dashboard": {
+            get: {
+                tags: ["Relatorios"],
+                summary: "Indicadores do painel: vendas online, estoque e catalogo",
+                security: bearerAuth,
+                description:
+                    "Exige a permissao VIEW_REPORTS (do papel ou extra), conferida no banco. " +
+                    "Os dias sao contados no fuso da loja, America/Sao_Paulo: o periodo vai de 00:00 de `from` " +
+                    "ate 23:59:59 de `to`, no relogio da loja. Sem `from` e `to`, usa os ultimos 30 dias contando hoje. " +
+                    "Contam como venda os pedidos em PENDING, CONFIRMED, PREPARING, OUT_FOR_DELIVERY e DELIVERED; " +
+                    "CANCELLED fica fora do faturamento, do ticket medio e do top de produtos, mas aparece em ordersByStatus. " +
+                    "Estoque baixo e estoque entre 1 e 5 (limiar fixo, ate existir o estoque minimo por produto). " +
+                    "Valores em reais, arredondados em centavos.",
+                parameters: [
+                    {
+                        name: "from",
+                        in: "query",
+                        required: false,
+                        description: "Primeiro dia (AAAA-MM-DD). Vai junto com `to`.",
+                        schema: { type: "string", format: "date", example: "2026-11-01" },
+                    },
+                    {
+                        name: "to",
+                        in: "query",
+                        required: false,
+                        description: "Ultimo dia, inclusive (AAAA-MM-DD). Igual ou depois de `from`, no maximo 366 dias de periodo.",
+                        schema: { type: "string", format: "date", example: "2026-11-30" },
+                    },
+                ],
+                responses: {
+                    "200": { description: "Indicadores do periodo", content: { "application/json": { schema: { $ref: "#/components/schemas/Dashboard" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": {
+                        description: "Sem a permissao VIEW_REPORTS, ou senha temporaria pendente de troca",
+                        content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+                    },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { $ref: "#/components/responses/TooManyRequests" },
+                },
+            },
+        },
+        "/audit-logs": {
+            get: {
+                tags: ["Auditoria"],
+                summary: "Lista logs de auditoria (ADMIN, paginado)",
+                security: bearerAuth,
+                description:
+                    "Do mais novo para o mais antigo. `from` e `to` sao dias no fuso da loja (America/Sao_Paulo), " +
+                    "os dois inclusive, e podem vir sozinhos.",
+                parameters: [
+                    { $ref: "#/components/parameters/PageParam" },
+                    { $ref: "#/components/parameters/LimitParam" },
+                    {
+                        name: "action",
+                        in: "query",
+                        required: false,
+                        description: "Acao exata, em maiusculas. Aceita tambem acoes gravadas pelo PDV.",
+                        schema: { type: "string", pattern: "^[A-Z][A-Z0-9_]{0,59}$", example: "LOGIN_FAILED" },
+                    },
+                    {
+                        name: "userId",
+                        in: "query",
+                        required: false,
+                        description: "Usuario a quem o registro se refere",
+                        schema: { type: "integer", minimum: 1 },
+                    },
+                    { name: "from", in: "query", required: false, description: "Primeiro dia (AAAA-MM-DD)", schema: { type: "string", format: "date" } },
+                    { name: "to", in: "query", required: false, description: "Ultimo dia, inclusive (AAAA-MM-DD), igual ou depois de `from`", schema: { type: "string", format: "date" } },
+                ],
+                responses: {
+                    "200": {
+                        description: "Lista paginada",
+                        content: { "application/json": { schema: paginatedResponse("#/components/schemas/AuditLog") } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { $ref: "#/components/responses/TooManyRequests" },
                 },
             },
         },
