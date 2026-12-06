@@ -165,6 +165,9 @@ describe('Numeros do dashboard', () => {
         await createProduct({ name: 'Inativo', stock: 0, active: false });
         const five = await createProduct({ name: 'Cinco', stock: 5 });
         const one = await createProduct({ name: 'Um', stock: 1 });
+        // Com estoque minimo proprio, ele manda no lugar do limiar padrao.
+        const belowMin = await createProduct({ name: 'Abaixo do minimo', stock: 8, minStock: 10 });
+        await createProduct({ name: 'Acima do minimo', stock: 4, minStock: 2, imageUrl: 'https://img/acima.jpg' });
         await createProduct({ name: 'Seis', stock: 6, imageUrl: '' });
         await createProduct({ name: 'Cheio', stock: 10, imageUrl: 'https://img/cheio.jpg' });
 
@@ -176,20 +179,21 @@ describe('Numeros do dashboard', () => {
             outOfStock: {
                 total: 2,
                 items: [
-                    { id: negative.id, name: 'Negativo', stock: -2 },
-                    { id: zero.id, name: 'Zero', stock: 0 },
+                    { id: negative.id, name: 'Negativo', stock: -2, minStock: 0 },
+                    { id: zero.id, name: 'Zero', stock: 0, minStock: 0 },
                 ],
             },
             lowStock: {
-                total: 2,
+                total: 3,
                 items: [
-                    { id: one.id, name: 'Um', stock: 1 },
-                    { id: five.id, name: 'Cinco', stock: 5 },
+                    { id: one.id, name: 'Um', stock: 1, minStock: 0 },
+                    { id: five.id, name: 'Cinco', stock: 5, minStock: 0 },
+                    { id: belowMin.id, name: 'Abaixo do minimo', stock: 8, minStock: 10 },
                 ],
             },
         });
-        // Negativo, Cinco, Um e Seis (texto vazio conta como sem foto).
-        expect(res.body.productsWithoutImage).toBe(4);
+        // Negativo, Cinco, Um, Seis e Abaixo do minimo (texto vazio conta como sem foto).
+        expect(res.body.productsWithoutImage).toBe(5);
         expect(res.body.pdv).toBeNull();
     });
 });
