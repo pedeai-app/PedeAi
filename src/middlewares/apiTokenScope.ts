@@ -13,6 +13,7 @@ const TOKEN_MANAGEMENT_PATH = "/api-tokens";
 const READ_METHODS = ["GET", "HEAD"];
 
 export const API_TOKEN_SCOPE_DENIED = "Este token de API só pode consultar.";
+export const API_TOKEN_MANAGEMENT_DENIED = "Token de API não pode gerenciar tokens.";
 
 // O roteador do Express ignora maiusculas e a barra final: "/Delivery/Quote/" cai
 // na mesma rota que "/delivery/quote". A comparacao normaliza do mesmo jeito.
@@ -21,10 +22,14 @@ function normalizePath(originalUrl: string): string {
     return path.toLowerCase().replace(/\/+$/, "") || "/";
 }
 
+function isTokenManagement(path: string): boolean {
+    return path === TOKEN_MANAGEMENT_PATH || path.startsWith(`${TOKEN_MANAGEMENT_PATH}/`);
+}
+
 export function isAllowedForScope(scope: ApiTokenScope, method: string, originalUrl: string): boolean {
     const path = normalizePath(originalUrl);
 
-    if (path === TOKEN_MANAGEMENT_PATH || path.startsWith(`${TOKEN_MANAGEMENT_PATH}/`)) {
+    if (isTokenManagement(path)) {
         return false;
     }
     // Escrita ainda nao tem regra: nega tudo. A autenticacao ja recusa escopo que
@@ -36,6 +41,11 @@ export function isAllowedForScope(scope: ApiTokenScope, method: string, original
         return true;
     }
     return method.toUpperCase() === "POST" && READ_ONLY_POST_ALLOWLIST.includes(path);
+}
+
+// Mensagem do 403 de escopo: em /api-tokens o motivo e a gestao de token, nao a escrita.
+export function scopeDeniedMessage(originalUrl: string): string {
+    return isTokenManagement(normalizePath(originalUrl)) ? API_TOKEN_MANAGEMENT_DENIED : API_TOKEN_SCOPE_DENIED;
 }
 
 function apiTokenCredential(req: Request): string | null {
@@ -51,16 +61,18 @@ function apiTokenCredential(req: Request): string | null {
 // novo com o escopo gravado no token.
 export function restrictApiTokenScope(req: Request, res: Response, next: NextFunction) {
     if (apiTokenCredential(req) && !isAllowedForScope(ApiTokenScope.READ_ONLY, req.method, req.originalUrl)) {
-        return res.status(403).json({ message: API_TOKEN_SCOPE_DENIED });
+        return res.status(403).json({ message: scopeDeniedMessage(req.originalUrl) });
     }
     next();
 }
 
 // Contra loop de IA (ADR-0003, secao 5): limite proprio por token, alem do geral
 // por IP. A chave e o hash, para o token puro nao ficar na memoria do limitador.
+export const API_TOKEN_REQUEST_LIMIT = 300;
+
 export const apiTokenLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    limit: 300,
+    limit: API_TOKEN_REQUEST_LIMIT,
     skip: (req) => apiTokenCredential(req) === null,
     keyGenerator: (req) => `api-token:${hashApiToken(apiTokenCredential(req) ?? "")}`,
     standardHeaders: true,

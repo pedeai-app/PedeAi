@@ -4,7 +4,7 @@ import { JWT_SECRET } from "../config/auth";
 import sessionService, { Session, TokenPayload } from "../services/sessionService";
 import apiTokenService from "../services/apiTokenService";
 import { isApiTokenCredential, readCredential } from "../utils/apiTokenFormat";
-import { API_TOKEN_SCOPE_DENIED, isAllowedForScope } from "./apiTokenScope";
+import { API_TOKEN_MANAGEMENT_DENIED, isAllowedForScope, scopeDeniedMessage } from "./apiTokenScope";
 
 declare global {
     namespace Express {
@@ -50,7 +50,7 @@ function authenticate({ allowTemporaryPassword, allowApiToken }: AuthOptions) {
             // O restrictApiTokenScope do app ja barrou pelo header; aqui confere com o
             // escopo gravado no token, para a regra valer mesmo numa rota montada antes dele.
             if (!isAllowedForScope(session.tokenScope, req.method, req.originalUrl)) {
-                return res.status(403).json({ message: API_TOKEN_SCOPE_DENIED });
+                return res.status(403).json({ message: scopeDeniedMessage(req.originalUrl) });
             }
 
             req.user = session;
@@ -95,7 +95,7 @@ export const authAllowingTemporaryPassword = authenticate({ allowTemporaryPasswo
 // 403, mesmo que o escopo um dia permita escrita. Vai depois do authMiddleware.
 export function rejectApiToken(req: Request, res: Response, next: NextFunction) {
     if (req.user?.tokenScope) {
-        return res.status(403).json({ message: "Token de API não pode gerenciar tokens." });
+        return res.status(403).json({ message: API_TOKEN_MANAGEMENT_DENIED });
     }
     next();
 }

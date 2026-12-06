@@ -9,7 +9,8 @@ import { AuditAction } from '../../src/enum/AuditAction';
 import { ApiTokenScope } from '../../src/enum/ApiTokenScope';
 import { CustomerStatus } from '../../src/enum/CustomerStatus';
 import { Role } from '../../src/enum/Role';
-import { apiTokenCreationLimiter } from '../../src/middlewares/rateLimiter';
+import { API_TOKEN_CREATION_LIMIT, apiTokenCreationLimiter } from '../../src/middlewares/rateLimiter';
+import { API_TOKEN_MANAGEMENT_DENIED, API_TOKEN_REQUEST_LIMIT } from '../../src/middlewares/apiTokenScope';
 import { MAX_ACTIVE_API_TOKENS } from '../../src/services/apiTokenService';
 import { hashApiToken } from '../../src/utils/apiTokenFormat';
 import { createAdmin, createCustomer, tokenFor } from './helpers/factories';
@@ -279,8 +280,21 @@ describe('Tokens de API (com banco)', () => {
 
         it('optionalAuth: token valido ve a visao do ADMIN; invalido responde 401', async () => {
             const { token } = await issueToken();
+            const saved = await request(app).put('/delivery/config').set(session()).send({
+                originAddress: 'Rua da Loja, 1', originLatitude: -25.4284, originLongitude: -49.2733,
+                baseFee: 5, baseRadiusKm: 1, feePerKm: 2, roundingStep: 0.5, minOrderAmount: 30,
+            });
+            expect(saved.status).toBe(200);
 
-            expect((await request(app).get('/delivery/config').set(bearer(token))).status).toBe(200);
+            const open = await request(app).get('/delivery/config');
+            const full = await request(app).get('/delivery/config').set(bearer(token));
+
+            // A publica so traz as regras que o carrinho usa; a do ADMIN traz origem e valores.
+            expect(open.body.config).toEqual({ active: true, minOrderAmount: 30, freeDeliveryAbove: null, maxRadiusKm: null });
+            expect(full.status).toBe(200);
+            expect(full.body.config).toMatchObject({
+                originAddress: 'Rua da Loja, 1', originLatitude: -25.4284, baseFee: 5, feePerKm: 2,
+            });
 
             const invalid = await request(app).get('/delivery/config').set(bearer(`pedeai_${'b'.repeat(43)}`));
             expect(invalid.status).toBe(401);
@@ -290,7 +304,9 @@ describe('Tokens de API (com banco)', () => {
         it('nao gerencia tokens, nem para ler', async () => {
             const { id, token } = await issueToken();
 
-            expect((await request(app).get('/api-tokens').set(bearer(token))).status).toBe(403);
+            const list = await request(app).get('/api-tokens').set(bearer(token));
+            expect(list.status).toBe(403);
+            expect(list.body).toEqual({ message: API_TOKEN_MANAGEMENT_DENIED });
             expect((await request(app).post('/api-tokens').set(bearer(token)).send({ name: 'outro' })).status).toBe(403);
             expect((await request(app).delete(`/api-tokens/${id}`).set(bearer(token))).status).toBe(403);
             expect(await ApiToken.count()).toBe(1);
@@ -345,6 +361,55 @@ describe('Tokens de API (com banco)', () => {
 
             expect(res.status).toBe(401);
             expect(res.body).toEqual(INVALID);
+        });
+    });
+
+    describe('limitadores', () => {
+        it(`a criacao para no ${API_TOKEN_CREATION_LIMIT + 1}o pedido do mesmo admin, sem afetar outro`, async () => {
+            const other = await createAdmin();
+
+            // Corpo invalido tambem conta: o limitador vem antes da validacao.
+            for (let i = 0; i < API_TOKEN_CREATION_LIMIT; i += 1) {
+                expect((await createToken({})).status).toBe(422);
+            }
+
+            const blocked = await createToken();
+            expect(blocked.status).toBe(429);
+            expect(blocked.body.message).toMatch(/Muitos tokens criados/);
+            expect(await ApiToken.count()).toBe(0);
+
+            expect((await createToken({ name: 'MCP' }, other)).status).toBe(201);
+        });
+
+        // Rota inexistente: o limitador e o escopo rodam antes do 404, sem banco. IP
+        // proprio para o limite geral por IP nao entrar na conta.
+        const hit = (authorization: string) =>
+            request(app).get('/rota-inexistente')
+                .set('CF-Connecting-IP', '203.0.113.64')
+                .set('Authorization', authorization);
+
+        it(`o mesmo token para no ${API_TOKEN_REQUEST_LIMIT + 1}o pedido; outro token e JWT seguem`, async () => {
+            const first = `Bearer pedeai_${'d'.repeat(43)}`;
+            const second = `Bearer pedeai_${'e'.repeat(43)}`;
+            const jwtHeader = `Bearer ${tokenFor(admin)}`;
+
+            for (let i = 0; i < API_TOKEN_REQUEST_LIMIT; i += 1) {
+                expect((await hit(first)).status).toBe(404);
+            }
+
+            const blocked = await hit(first);
+            expect(blocked.status).toBe(429);
+            expect(blocked.body.message).toMatch(/com este token/);
+
+            const other = await hit(second);
+            expect(other.status).toBe(404);
+            expect(other.headers['ratelimit-limit']).toBe(String(API_TOKEN_REQUEST_LIMIT));
+            expect(other.headers['ratelimit-remaining']).toBe(String(API_TOKEN_REQUEST_LIMIT - 1));
+
+            // JWT fica so no limite geral por IP: nao divide balde com token nenhum.
+            const session = await hit(jwtHeader);
+            expect(session.status).toBe(404);
+            expect(session.headers['ratelimit-limit']).not.toBe(String(API_TOKEN_REQUEST_LIMIT));
         });
     });
 });

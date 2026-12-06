@@ -3,6 +3,9 @@
 // rotas em src/routes e os validators em src/validators.
 
 const bearerAuth = [{ bearerAuth: [] }];
+// Itens de security sao alternativos: JWT ou token de API. Vale nas leituras que
+// passam pelo authMiddleware (o token READ_ONLY so faz GET/HEAD e a cotacao).
+const bearerOrApiToken = [{ bearerAuth: [] }, { apiTokenAuth: [] }];
 const errorBody = { "application/json": { schema: { $ref: "#/components/schemas/Error" } } };
 
 // Catalogos usados nos schemas de papel e permissao (mesmos valores do codigo).
@@ -573,7 +576,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Entrega"],
                 summary: "Regras de entrega (o ADMIN recebe tambem origem e valores)",
-                security: [{}, { bearerAuth: [] }, { apiTokenAuth: [] }],
+                security: [{}, ...bearerOrApiToken],
                 responses: { "200": { description: "{ config }; para o ADMIN e null antes do primeiro cadastro" } },
             },
             put: {
@@ -597,7 +600,7 @@ export const swaggerSpec = {
             post: {
                 tags: ["Entrega"],
                 summary: "Calcula o frete por endereco, endereco salvo ou localizacao",
-                security: [{}, { bearerAuth: [] }, { apiTokenAuth: [] }],
+                security: [{}, ...bearerOrApiToken],
                 requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["subtotal"], properties: {
                     subtotal: { type: "number" },
                     address: { type: "object", description: "street, number, city, state; neighborhood e zipCode opcionais" },
@@ -631,7 +634,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Enderecos"],
                 summary: "Lista os enderecos do cliente logado (principal primeiro)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 responses: {
                     "200": { description: "Lista", content: { "application/json": { schema: { type: "array", items: { $ref: "#/components/schemas/CustomerAddress" } } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
@@ -787,7 +790,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Clientes"],
                 summary: "Lista clientes (paginado)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 description: "Sem o parametro status, lista apenas os clientes ATIVOS.",
                 parameters: [
                     { $ref: "#/components/parameters/PageParam" },
@@ -814,7 +817,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Clientes"],
                 summary: "Obtem um cliente por id",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 responses: {
                     "200": { description: "Cliente", content: { "application/json": { schema: { $ref: "#/components/schemas/Customer" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
@@ -972,7 +975,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Clientes"],
                 summary: "Lista as permissoes de um usuario (ADMIN)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 responses: {
                     "200": {
                         description: "Permissoes do papel, extras e efetivas",
@@ -1186,7 +1189,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Carrinho"],
                 summary: "Busca o carrinho do cliente autenticado",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 responses: {
                     "200": { description: "Carrinho do cliente" },
                     "401": { $ref: "#/components/responses/Unauthorized" },
@@ -1262,7 +1265,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Pedidos"],
                 summary: "Lista todos os pedidos (paginado, ADMIN)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 parameters: [
                     { $ref: "#/components/parameters/PageParam" },
                     { $ref: "#/components/parameters/LimitParam" },
@@ -1298,7 +1301,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Pedidos"],
                 summary: "Lista os pedidos do cliente autenticado (paginado)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 parameters: [
                     { $ref: "#/components/parameters/PageParam" },
                     { $ref: "#/components/parameters/LimitParam" },
@@ -1375,7 +1378,7 @@ export const swaggerSpec = {
             get: {
                 tags: ["Pedidos"],
                 summary: "Obtem um pedido por id (ADMIN)",
-                security: bearerAuth,
+                security: bearerOrApiToken,
                 parameters: [
                     { name: "pedidoId", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
                 ],
