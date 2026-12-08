@@ -4,7 +4,7 @@ import { sequelize } from "../config/database";
 import { Customer } from "../models/Customer";
 import { UserPermission } from "../models/UserPermission";
 import { CustomerStatus } from "../enum/CustomerStatus";
-import { Permission } from "../enum/Permission";
+import { Permission, ROLE_PERMISSIONS } from "../enum/Permission";
 import { Role } from "../enum/Role";
 import { AuditAction } from "../enum/AuditAction";
 import auditLogService from "./auditLogService";
@@ -20,6 +20,7 @@ export interface OperatorSummary {
     email: string;
     role: Role;
     hasPin: boolean;
+    rolePermissions: Permission[];
     extraPermissions: Permission[];
 }
 
@@ -46,6 +47,7 @@ class OperatorService {
             email: operator.email,
             role: operator.role,
             hasPin: operator.pinHash !== null,
+            rolePermissions: [...ROLE_PERMISSIONS[operator.role]].sort(),
             extraPermissions: extras
                 .filter((extra) => extra.userId === operator.id)
                 .map((extra) => extra.permission),

@@ -129,18 +129,27 @@ export const swaggerSpec = {
                     message: { type: "string", example: "Recurso nao encontrado." },
                 },
             },
+            AuditPerson: {
+                type: "object",
+                nullable: true,
+                description: "Id e nome do cadastro; null quando o id do log e nulo.",
+                properties: {
+                    id: { type: "integer", example: 3 },
+                    name: { type: "string", example: "Joao do Caixa" },
+                },
+            },
             ValidationError: {
                 type: "object",
+                description: "Resposta do middleware validate(). As chaves de cada erro ficaram em portugues (legado).",
                 properties: {
+                    message: { type: "string", example: "Dados inválidos." },
                     errors: {
                         type: "array",
                         items: {
                             type: "object",
                             properties: {
-                                type: { type: "string", example: "field" },
-                                msg: { type: "string", example: "O email e obrigatorio." },
-                                path: { type: "string", example: "email" },
-                                location: { type: "string", example: "body" },
+                                campo: { type: "string", nullable: true, description: "Caminho do campo; ausente em erro que nao e de campo", example: "email" },
+                                mensagem: { type: "string", example: "O email e obrigatorio." },
                             },
                         },
                     },
@@ -208,6 +217,11 @@ export const swaggerSpec = {
                     email: { type: "string", example: "joao@jacobsbeer.com.br" },
                     role: { type: "string", enum: ["ADMIN", "CASHIER"], example: "CASHIER" },
                     hasPin: { type: "boolean", example: true, description: "Se ja tem PIN do balcao. O PIN e o hash nunca saem da API." },
+                    rolePermissions: {
+                        type: "array",
+                        description: "Permissoes que vem do papel (ordem alfabetica).",
+                        items: { type: "string", enum: PERMISSIONS },
+                    },
                     extraPermissions: {
                         type: "array",
                         description: "Permissoes concedidas alem das do papel.",
@@ -295,7 +309,7 @@ export const swaggerSpec = {
                     minStock: {
                         type: "integer",
                         example: 6,
-                        description: "Estoque minimo: abaixo dele o painel avisa que e hora de repor. Zero desliga o aviso.",
+                        description: "Estoque minimo: com estoque de 1 ate este numero o painel avisa que e hora de repor. Zero usa o limiar padrao (5).",
                     },
                     imageUrl: { type: "string", nullable: true, example: "https://imagens.jacobsbeer.com.br/produtos/1/a1b2c3d4e5f6-800.jpg" },
                     thumbnailUrl: {
@@ -663,6 +677,8 @@ export const swaggerSpec = {
                     action: { type: "string", example: "LOGIN_FAILED" },
                     userId: { type: "integer", nullable: true, description: "A quem o registro se refere", example: 3 },
                     createdBy: { type: "integer", nullable: true, description: "Quem estava logado", example: 1 },
+                    user: { $ref: "#/components/schemas/AuditPerson" },
+                    author: { $ref: "#/components/schemas/AuditPerson" },
                     details: { type: "object", nullable: true, example: { permission: "VIEW_REPORTS" } },
                     origin: { type: "string", enum: ["API", "PDV"], example: "API" },
                     createdAt: { type: "string", format: "date-time" },
@@ -1841,7 +1857,7 @@ export const swaggerSpec = {
                     "ate 23:59:59 de `to`, no relogio da loja. Sem `from` e `to`, usa os ultimos 30 dias contando hoje. " +
                     "Contam como venda os pedidos em PENDING, CONFIRMED, PREPARING, OUT_FOR_DELIVERY e DELIVERED; " +
                     "CANCELLED fica fora do faturamento, do ticket medio e do top de produtos, mas aparece em ordersByStatus. " +
-                    "Estoque baixo e estoque entre 1 e 5 (limiar fixo, ate existir o estoque minimo por produto). " +
+                    "Estoque baixo e estoque de 1 ate o estoque minimo do produto; produto com minimo 0 usa o limiar padrao (5). " +
                     "Valores em reais, arredondados em centavos.",
                 parameters: [
                     {
