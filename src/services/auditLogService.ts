@@ -1,6 +1,7 @@
 import { Op, Transaction, WhereOptions } from "sequelize";
 import { sequelize } from "../config/database";
 import { AuditLog } from "../models/AuditLog";
+import { Customer } from "../models/Customer";
 import { AuditAction, AuditOrigin } from "../enum/AuditAction";
 import { PaginationParams } from "../utils/pagination";
 import { STORE_TIME_ZONE } from "../utils/storeTime";
@@ -49,9 +50,15 @@ class AuditLogService {
 
         return AuditLog.findAndCountAll({
             where: { [Op.and]: where },
+            // So id e nome: o log mostra de quem e, nao o cadastro.
+            include: [
+                { model: Customer, as: "user", attributes: ["id", "name"] },
+                { model: Customer, as: "author", attributes: ["id", "name"] },
+            ],
             limit,
             offset,
             order: [["createdAt", "DESC"], ["id", "DESC"]],
+            distinct: true,
         });
     }
 

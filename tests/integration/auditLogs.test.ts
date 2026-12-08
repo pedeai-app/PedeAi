@@ -83,6 +83,26 @@ describe('Listagem dos logs de auditoria', () => {
         expect(fromPdv.body.data[0].origin).toBe('PDV');
     });
 
+    it('traz id e nome de quem o registro se refere e de quem estava logado', async () => {
+        const admin = await createAdmin({ name: 'Ana' });
+        const cashier = await createCashier({ name: 'Bruno' });
+        await AuditLog.create({
+            action: AuditAction.PERMISSION_GRANTED, userId: cashier.id, createdBy: admin.id,
+            details: null, origin: AuditOrigin.API, createdAt: new Date('2026-11-05T12:00:00Z'),
+        });
+        await log(AuditAction.LOGIN_FAILED, '2026-11-04T12:00:00Z');
+
+        const res = await auditLogs(admin);
+
+        expect(res.status).toBe(200);
+        expect(res.body.data[0].user).toEqual({ id: cashier.id, name: 'Bruno' });
+        expect(res.body.data[0].author).toEqual({ id: admin.id, name: 'Ana' });
+        // Sem id no log, sem pessoa: nada de cadastro inventado.
+        expect(res.body.data[1].user).toBeNull();
+        expect(res.body.data[1].author).toBeNull();
+        expect(JSON.stringify(res.body)).not.toMatch(/email|senha|password/);
+    });
+
     it('filtra por periodo com os dias no fuso da loja', async () => {
         const admin = await createAdmin();
         // 09/11 23:30 na loja: fora.

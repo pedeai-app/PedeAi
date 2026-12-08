@@ -4,7 +4,7 @@ import app from '../../src/app';
 import { Customer } from '../../src/models/Customer';
 import { AuditLog } from '../../src/models/AuditLog';
 import { UserPermission } from '../../src/models/UserPermission';
-import { Permission } from '../../src/enum/Permission';
+import { Permission, ROLE_PERMISSIONS } from '../../src/enum/Permission';
 import { AuditAction } from '../../src/enum/AuditAction';
 import { CustomerStatus } from '../../src/enum/CustomerStatus';
 import { createAdmin, createCashier, createCustomer, tokenFor } from './helpers/factories';
@@ -30,8 +30,14 @@ describe('Lista de operadores', () => {
 
         expect(res.status).toBe(200);
         expect(res.body).toEqual([
-            { id: admin.id, name: 'Ana', email: admin.email, role: 'ADMIN', hasPin: false, extraPermissions: [] },
-            { id: cashier.id, name: 'Bruno', email: cashier.email, role: 'CASHIER', hasPin: true, extraPermissions: ['REGISTER_PURCHASE'] },
+            {
+                id: admin.id, name: 'Ana', email: admin.email, role: 'ADMIN', hasPin: false,
+                rolePermissions: [...ROLE_PERMISSIONS.ADMIN].sort(), extraPermissions: [],
+            },
+            {
+                id: cashier.id, name: 'Bruno', email: cashier.email, role: 'CASHIER', hasPin: true,
+                rolePermissions: [...ROLE_PERMISSIONS.CASHIER].sort(), extraPermissions: ['REGISTER_PURCHASE'],
+            },
         ]);
         expect(JSON.stringify(res.body)).not.toContain('pinHash');
     });

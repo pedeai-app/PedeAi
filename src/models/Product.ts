@@ -40,7 +40,8 @@ export class Product extends Model {
     })
     declare stock: number;
 
-    // Abaixo disto o painel de gestao avisa que e hora de repor. Zero desliga o aviso.
+    // Estoque de 1 ate este numero entra no alerta de estoque baixo do painel. Zero
+    // usa o limiar padrao (LOW_STOCK_THRESHOLD, em reportService).
     @Default(0)
     @Column({
         type: DataType.INTEGER,

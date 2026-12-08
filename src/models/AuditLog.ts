@@ -1,4 +1,4 @@
-import { Table, Column, Model, DataType, ForeignKey, CreatedAt } from 'sequelize-typescript';
+import { Table, Column, Model, DataType, ForeignKey, CreatedAt, BelongsTo } from 'sequelize-typescript';
 import { Customer } from './Customer';
 import { AuditOrigin } from '../enum/AuditAction';
 
@@ -28,6 +28,9 @@ export class AuditLog extends Model {
     })
     declare userId: number | null;
 
+    @BelongsTo(() => Customer, { foreignKey: 'userId', as: 'user', constraints: false })
+    declare user?: Customer | null;
+
     @Column({
         type: DataType.STRING(60),
         allowNull: false,
@@ -50,6 +53,9 @@ export class AuditLog extends Model {
         field: 'criadoPor',
     })
     declare createdBy: number | null;
+
+    @BelongsTo(() => Customer, { foreignKey: 'createdBy', as: 'author', constraints: false })
+    declare author?: Customer | null;
 
     @Column({
         type: DataType.ENUM(...Object.values(AuditOrigin)),
