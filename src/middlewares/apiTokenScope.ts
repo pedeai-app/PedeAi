@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from "express";
 import rateLimit from "express-rate-limit";
 import { ApiTokenScope } from "../enum/ApiTokenScope";
 import { hashApiToken, isApiTokenCredential, readCredential } from "../utils/apiTokenFormat";
+import { persistentStore } from "./postgresRateLimitStore";
 
 // Escopo READ_ONLY (ADR-0003): so leitura. POST entra apenas se estiver aqui, e
 // so consulta sem efeito colateral: a cotacao de frete nao grava nada.
@@ -67,10 +68,13 @@ export function restrictApiTokenScope(req: Request, res: Response, next: NextFun
 }
 
 // Contra loop de IA (ADR-0003, secao 5): limite proprio por token, alem do geral
-// por IP. A chave e o hash, para o token puro nao ficar na memoria do limitador.
+// por IP. A chave e o hash, para o token puro nao ficar no limitador; o contador
+// fica no Postgres (issue #47), como o dos outros limitadores sensiveis.
 export const API_TOKEN_REQUEST_LIMIT = 300;
 
 export const apiTokenLimiter = rateLimit({
+    store: persistentStore("api-token-requests:"),
+    passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: API_TOKEN_REQUEST_LIMIT,
     skip: (req) => apiTokenCredential(req) === null,
