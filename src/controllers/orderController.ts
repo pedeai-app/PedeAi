@@ -3,6 +3,21 @@ import orderService, { OrderFilters } from "../services/orderService";
 import { AddressNotFoundError } from "../services/addressService";
 import { OrderStatus } from "../enum/OrderStatus";
 import { getPaginationParams, buildPaginatedResult } from "../utils/pagination";
+import { OrderStatusError, OrderStatusErrorReason } from "../services/orderTransitions";
+
+const ORDER_STATUS_ERROR_HTTP: Record<OrderStatusErrorReason, number> = {
+    NOT_FOUND: 404,
+    CONFLICT: 409,
+    INVALID: 400,
+};
+
+// Regra de status vira o status HTTP certo; o resto segue para o errorHandler (500).
+function sendStatusError(res: Response, error: unknown) {
+    if (error instanceof OrderStatusError) {
+        return res.status(ORDER_STATUS_ERROR_HTTP[error.reason]).json({ message: error.message });
+    }
+    throw error;
+}
 
 // Le os filtros de busca da query string ja validados pelo middleware.
 function getOrderFilters(query: Request["query"]): OrderFilters {
@@ -69,9 +84,32 @@ class OrderController {
 
             return res.json(order);
 
-        } catch (error: any) {
+        } catch (error) {
 
-            return res.status(404).json({ message: error.message });
+            return sendStatusError(res, error);
+        }
+    }
+
+    async countPending(_req: Request, res: Response) {
+        return res.json({ count: await orderService.countPending() });
+    }
+
+    async accept(req: Request, res: Response) {
+        try {
+            const order = await orderService.accept(Number(req.params.orderId), req.user!.id);
+            return res.json(order);
+        } catch (error) {
+            return sendStatusError(res, error);
+        }
+    }
+
+    async reject(req: Request, res: Response) {
+        try {
+            const { reason, note } = req.body;
+            const order = await orderService.reject(Number(req.params.orderId), { reason, note }, req.user!.id);
+            return res.json(order);
+        } catch (error) {
+            return sendStatusError(res, error);
         }
     }
 
@@ -96,15 +134,15 @@ class OrderController {
         try {
 
             const { orderId } = req.params;
-            const { status } = req.body;
+            const { status, reason, note } = req.body;
 
-            const order = await orderService.updateOrderStatus(Number(orderId), status);
+            const order = await orderService.changeStatus(Number(orderId), { status, reason, note }, req.user!.id);
 
             return res.json(order);
 
-        } catch (error: any) {
+        } catch (error) {
 
-            return res.status(400).json({ message: error.message });
+            return sendStatusError(res, error);
         }
     }           
 }

@@ -25,7 +25,9 @@ class PermissionService {
             return true;
         }
 
-        if (user.id === undefined) {
+        // Extra e so de quem trabalha na loja: o grant recusa CUSTOMER e rebaixar
+        // revoga, mas uma linha antiga ou gravada a mao nao pode abrir o painel.
+        if (user.id === undefined || user.role === Role.CUSTOMER) {
             return false;
         }
 
@@ -40,7 +42,7 @@ class PermissionService {
     // Tudo o que o usuario pode, na mesma regra do hasPermission: o papel mais as
     // extras gravadas no banco. E o que o site usa para montar menu e guards.
     async effectivePermissions(user: PermissionHolder): Promise<Permission[]> {
-        const extras = user.id === undefined
+        const extras = user.id === undefined || user.role === Role.CUSTOMER
             ? []
             : await UserPermission.findAll({ where: { userId: user.id }, attributes: ["permission"] });
 

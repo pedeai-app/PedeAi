@@ -104,13 +104,8 @@ describe('Middlewares de segurança e validação (sem banco)', () => {
             expect(res.status).toBe(422);
         });
 
-        it('retorna 422 ao filtrar pedidos por status invalido', async () => {
-            const token = sign({ id: 1, role: 'ADMIN' });
-            const res = await request(app)
-                .get('/orders?status=INVALIDO')
-                .set('Authorization', `Bearer ${token}`);
-            expect(res.status).toBe(422);
-        });
+        // O filtro de pedidos por status invalido saiu daqui: a rota agora exige
+        // MANAGE_ORDERS, conferida no banco (ver tests/integration/orderStatus.test.ts).
 
         // O CPF saiu dos obrigatorios do cadastro, mas o formato continua valendo
         // quando ele vem preenchido.

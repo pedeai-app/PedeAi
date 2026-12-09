@@ -14,6 +14,8 @@ export enum Permission {
     MANAGE_REGISTRATIONS = 'MANAGE_REGISTRATIONS',
     EXECUTE_PIX_REFUND = 'EXECUTE_PIX_REFUND',
     VIEW_REPORTS = 'VIEW_REPORTS',
+    // Aceitar, recusar e avancar pedidos online (ADR-0005 §2.6).
+    MANAGE_ORDERS = 'MANAGE_ORDERS',
 }
 
 // O que cada papel ja traz. Os papeis ficam no codigo (sao so tres); o que passa
@@ -26,6 +28,8 @@ export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {
         Permission.CASH_MOVEMENTS,
         Permission.VIEW_EXPECTED_CASH,
         Permission.RETURN_OPEN_SESSION_SALE,
+        // Atender o pedido online e trabalho do balcao.
+        Permission.MANAGE_ORDERS,
     ],
     [Role.CUSTOMER]: [],
 };

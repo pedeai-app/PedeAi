@@ -1,19 +1,24 @@
 import { Router } from 'express';
 import OrderController from '../controllers/orderController';
 import { authMiddleware } from '../middlewares/authMiddleware';
-import { roleMiddleware } from '../middlewares/roleMiddleware';
+import { requirePermission } from '../middlewares/permissionMiddleware';
 import { validate } from '../middlewares/validate';
 import { checkoutLimiter } from '../middlewares/rateLimiter';
-import { orderIdParamValidator, updateStatusValidator, listOrdersValidator, checkoutValidator } from '../validators/orderValidator';
-import { Role } from '../enum/Role';
+import { orderIdParamValidator, updateStatusValidator, listOrdersValidator, checkoutValidator, rejectOrderValidator } from '../validators/orderValidator';
+import { Permission } from '../enum/Permission';
+
+const manageOrders = requirePermission(Permission.MANAGE_ORDERS);
 
 const router = Router();
 
-router.get('/', authMiddleware, roleMiddleware(Role.ADMIN), validate(listOrdersValidator), OrderController.listOrders);
+router.get('/', authMiddleware, manageOrders, validate(listOrdersValidator), OrderController.listOrders);
 router.get('/my-orders', authMiddleware, OrderController.listCustomerOrders);
-router.get('/:orderId', authMiddleware, roleMiddleware(Role.ADMIN), validate(orderIdParamValidator), OrderController.getOrderById);
+router.get('/pending-count', authMiddleware, manageOrders, OrderController.countPending);
+router.get('/:orderId', authMiddleware, manageOrders, validate(orderIdParamValidator), OrderController.getOrderById);
 router.post('/checkout', authMiddleware, checkoutLimiter, validate(checkoutValidator), OrderController.checkout);
-router.patch('/:orderId/status', authMiddleware, roleMiddleware(Role.ADMIN), validate(updateStatusValidator), OrderController.updateOrderStatus);
+router.post('/:orderId/accept', authMiddleware, manageOrders, validate(orderIdParamValidator), OrderController.accept);
+router.post('/:orderId/reject', authMiddleware, manageOrders, validate(rejectOrderValidator), OrderController.reject);
+router.patch('/:orderId/status', authMiddleware, manageOrders, validate(updateStatusValidator), OrderController.updateOrderStatus);
 
 
 export default router;

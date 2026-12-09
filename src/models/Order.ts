@@ -11,6 +11,7 @@ import {
 } from 'sequelize-typescript';
 import { Customer } from './Customer';
 import { OrderItem } from './OrderItem';
+import { OrderStatusChange } from './OrderStatusChange';
 import { OrderStatus } from '../enum/OrderStatus';
 import { DeliveryType } from '../enum/DeliveryType';
 
@@ -98,4 +99,8 @@ export class Order extends Model {
 
     @HasMany(() => OrderItem)
     declare items: OrderItem[];
+
+    // Linha do tempo (ADR-0005). Carregada so no detalhe do pedido.
+    @HasMany(() => OrderStatusChange, { as: 'history' })
+    declare history?: OrderStatusChange[];
 }
