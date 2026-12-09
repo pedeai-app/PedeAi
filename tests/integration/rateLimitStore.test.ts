@@ -168,6 +168,22 @@ describe('Limites de requisicao no Postgres (com banco)', () => {
         expect((await counter('limpeza:visitante'))?.count).toBe(1);
     });
 
+    it('falha na limpeza so vai para o log: a contagem ja feita vale', async () => {
+        jest.spyOn(rateLimitService, 'deleteExpired').mockRejectedValue(new Error('banco fora'));
+        const log = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+        const store = new PostgresRateLimitStore('limpeza_falha:', 1);
+        store.init({ windowMs: 60_000 } as Parameters<PostgresRateLimitStore['init']>[0]);
+        const hits = await store.increment('visitante');
+
+        expect(hits.totalHits).toBe(1);
+        expect((await counter('limpeza_falha:visitante'))?.count).toBe(1);
+        expect(log).toHaveBeenCalledWith(
+            'Falha ao limpar limites de requisicao vencidos:',
+            expect.objectContaining({ message: 'banco fora' }),
+        );
+    });
+
     it('resetKey e resetAll apagam so o proprio prefixo, sem curinga no "_"', async () => {
         const store = new PostgresRateLimitStore('reset_x:');
         store.init({ windowMs: 60_000 } as Parameters<PostgresRateLimitStore['init']>[0]);

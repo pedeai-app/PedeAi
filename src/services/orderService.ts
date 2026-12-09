@@ -1,4 +1,4 @@
-import { Transaction, WhereOptions } from "sequelize";
+import { Order as OrderOption, Transaction, WhereOptions } from "sequelize";
 import { sequelize } from "../config/database";
 import { Cart } from "../models/Cart";
 import { CartItem } from "../models/CartItem";
@@ -27,6 +27,43 @@ export interface StatusChangeInput {
     status: OrderStatus;
     reason?: CancellationReason | null;
     note?: string | null;
+}
+
+interface StatusChangeOptions {
+    // Status em que o pedido precisa estar; outro responde 409.
+    requiredFrom?: OrderStatus;
+    // Dono exigido: pedido de outro cliente responde 404, sem revelar que existe.
+    ownerId?: number;
+    // Acao do log quando nao e a derivada da transicao.
+    auditAction?: AuditAction;
+}
+
+// Quem mudou, do jeito que o cliente ve: "voce" ou "a loja", sem nome de operador.
+export type HistoryActor = "CUSTOMER" | "STORE";
+
+export interface CustomerHistoryEntry {
+    id: string;
+    fromStatus: OrderStatus | null;
+    toStatus: OrderStatus;
+    reason: CancellationReason | null;
+    note: string | null;
+    actor: HistoryActor;
+    createdAt: Date;
+}
+
+const HISTORY_ORDER: OrderOption = [
+    // Desempate pelo status: registros no mesmo instante (o backfill grava dois
+    // com a mesma data quando updatedAt <= createdAt) seguem a ordem do fluxo.
+    [{ model: OrderStatusChange, as: "history" }, "createdAt", "ASC"],
+    [{ model: OrderStatusChange, as: "history" }, "toStatus", "ASC"],
+];
+
+// A criacao e sempre do cliente, mesmo nos registros antigos sem autor (backfill).
+function actorOf(change: OrderStatusChange, customerId: number): HistoryActor {
+    if (change.fromStatus === null || change.createdBy === customerId) {
+        return "CUSTOMER";
+    }
+    return "STORE";
 }
 
 export interface CheckoutInput {
@@ -274,12 +311,7 @@ class OrderService {
                     include: [{ model: Customer, as: "author", attributes: ["id", "name"] }],
                 },
             ],
-            // Desempate pelo status: registros no mesmo instante (o backfill grava dois
-            // com a mesma data quando updatedAt <= createdAt) seguem a ordem do fluxo.
-            order: [
-                [{ model: OrderStatusChange, as: "history" }, "createdAt", "ASC"],
-                [{ model: OrderStatusChange, as: "history" }, "toStatus", "ASC"],
-            ],
+            order: HISTORY_ORDER,
         });
 
         if (!order) {
@@ -306,21 +338,62 @@ class OrderService {
         });
     }
 
+    // Pedido do proprio cliente com a linha do tempo. O autor vira "voce" ou
+    // "loja": o cliente nao ve o nome do operador. De outro cliente: 404.
+    async getCustomerOrder(customerId: number, orderId: number) {
+        const order = await Order.findOne({
+            where: { id: orderId, customerId },
+            include: [
+                { model: OrderItem, include: [Product] },
+                { model: OrderStatusChange, as: "history" },
+            ],
+            order: HISTORY_ORDER,
+        });
+
+        if (!order) {
+            throw new OrderStatusError("NOT_FOUND", "Pedido não encontrado.");
+        }
+
+        const history: CustomerHistoryEntry[] = (order.history ?? []).map((change) => ({
+            id: change.id,
+            fromStatus: change.fromStatus,
+            toStatus: change.toStatus,
+            reason: change.reason,
+            note: change.note,
+            actor: actorOf(change, customerId),
+            createdAt: change.createdAt,
+        }));
+
+        return { ...order.toJSON(), history };
+    }
+
+    // Cancelamento pelo cliente (ADR-0005 §2.4): so enquanto pendente, motivo fixo.
+    // Disputa com o aceite da loja: quem trava o pedido primeiro ganha, o outro 409.
+    async cancelByCustomer(customerId: number, orderId: number, note?: string | null) {
+        return this.changeStatus(
+            orderId,
+            { status: OrderStatus.CANCELLED, reason: CancellationReason.CUSTOMER_REQUEST, note },
+            customerId,
+            { requiredFrom: OrderStatus.PENDING, ownerId: customerId, auditAction: AuditAction.ORDER_CANCELLED_BY_CUSTOMER },
+        );
+    }
+
     // Aceite da loja: so de PENDING. Dois atendentes aceitando ao mesmo tempo dao
     // um 200 e um 409, porque o segundo encontra o pedido ja confirmado.
     async accept(orderId: number, actorId: number) {
-        return this.changeStatus(orderId, { status: OrderStatus.CONFIRMED }, actorId, OrderStatus.PENDING);
+        return this.changeStatus(orderId, { status: OrderStatus.CONFIRMED }, actorId, { requiredFrom: OrderStatus.PENDING });
     }
 
     // Recusa da loja: so de PENDING, sempre com motivo.
     async reject(orderId: number, input: Omit<StatusChangeInput, "status">, actorId: number) {
-        return this.changeStatus(orderId, { ...input, status: OrderStatus.CANCELLED }, actorId, OrderStatus.PENDING);
+        return this.changeStatus(orderId, { ...input, status: OrderStatus.CANCELLED }, actorId, { requiredFrom: OrderStatus.PENDING });
     }
 
     // Mudanca de status pela loja (ADR-0005 §2.1). Trava o pedido, confere a
     // sequencia e grava o historico e o log na mesma transacao. Cancelar devolve o
     // estoque e exige motivo.
-    async changeStatus(orderId: number, input: StatusChangeInput, actorId: number, requiredFrom?: OrderStatus) {
+    async changeStatus(orderId: number, input: StatusChangeInput, actorId: number, options: StatusChangeOptions = {}) {
+        const { requiredFrom, ownerId, auditAction } = options;
         const to = input.status;
         const reason = to === OrderStatus.CANCELLED ? input.reason ?? null : null;
         const note = input.note?.trim() || null;
@@ -334,7 +407,9 @@ class OrderService {
         }
 
         return await sequelize.transaction(async (transaction) => {
-            const order = await Order.findByPk(orderId, {
+            const where: WhereOptions<Order> = ownerId === undefined ? { id: orderId } : { id: orderId, customerId: ownerId };
+            const order = await Order.findOne({
+                where,
                 transaction,
                 lock: Transaction.LOCK.UPDATE,
             });
@@ -372,7 +447,7 @@ class OrderService {
 
             await auditLogService.record(
                 {
-                    action: this.auditActionFor(from, to),
+                    action: auditAction ?? this.auditActionFor(from, to),
                     userId: order.customerId,
                     createdBy: actorId,
                     details: { orderId: order.id, from, to, reason, note },

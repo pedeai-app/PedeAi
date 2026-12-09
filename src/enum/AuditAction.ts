@@ -20,6 +20,7 @@ export enum AuditAction {
     ORDER_ACCEPTED = 'ORDER_ACCEPTED',
     ORDER_REJECTED = 'ORDER_REJECTED',
     ORDER_STATUS_CHANGED = 'ORDER_STATUS_CHANGED',
+    ORDER_CANCELLED_BY_CUSTOMER = 'ORDER_CANCELLED_BY_CUSTOMER',
 }
 
 // O log usa a mesma origem dos outros registros que viajam na sincronizacao.

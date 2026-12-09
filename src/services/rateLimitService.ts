@@ -8,8 +8,8 @@ export interface RateLimitHits {
 }
 
 interface CounterRow {
-    contagem: number;
-    expiraEm: Date;
+    totalHits: number;
+    resetTime: Date;
 }
 
 // Um SQL so, atomico: duas requisicoes juntas nunca leem o mesmo valor e gravam
@@ -29,7 +29,7 @@ const INCREMENT_SQL = `
             WHEN limites_requisicao."expiraEm" <= now() THEN EXCLUDED."expiraEm"
             ELSE limites_requisicao."expiraEm"
         END
-    RETURNING contagem, "expiraEm"`;
+    RETURNING contagem AS "totalHits", "expiraEm" AS "resetTime"`;
 
 // Desconta so dentro da janela: na linha vencida o proximo increment ja recomeca do 1.
 const DECREMENT_SQL = `
@@ -45,7 +45,7 @@ class RateLimitService {
             bind: [key, windowMs],
             type: QueryTypes.SELECT,
         });
-        return { totalHits: row.contagem, resetTime: new Date(row.expiraEm) };
+        return { totalHits: Number(row.totalHits), resetTime: new Date(row.resetTime) };
     }
 
     async decrement(key: string): Promise<void> {
