@@ -56,6 +56,34 @@ describe('GET /orders/my-orders/:orderId', () => {
         expect(res.body.history.map((h: { actor: string }) => h.actor)).toEqual(['CUSTOMER', 'STORE']);
     });
 
+    it('atendente com pedido na propria conta: o que ele faz pelo painel e da loja', async () => {
+        const admin = await createAdmin();
+        const { id } = await placeOrder(admin);
+        await request(app).post(`/orders/${id}/accept`).set(auth(admin));
+        await request(app).patch(`/orders/${id}/status`).set(auth(admin)).send({ status: 'PREPARING' });
+        await request(app).patch(`/orders/${id}/status`).set(auth(admin))
+            .send({ status: 'CANCELLED', reason: 'CUSTOMER_REQUEST' });
+
+        const res = await getMine(admin, id);
+
+        expect(res.body.history.map((h: { toStatus: string; actor: string }) => [h.toStatus, h.actor])).toEqual([
+            ['PENDING', 'CUSTOMER'],
+            ['CONFIRMED', 'STORE'],
+            ['PREPARING', 'STORE'],
+            ['CANCELLED', 'STORE'],
+        ]);
+    });
+
+    it('recusa da loja em pedido da propria conta tambem e da loja', async () => {
+        const admin = await createAdmin();
+        const { id } = await placeOrder(admin);
+        await request(app).post(`/orders/${id}/reject`).set(auth(admin)).send({ reason: 'OUT_OF_STOCK' });
+
+        const res = await getMine(admin, id);
+
+        expect(res.body.history.at(-1)).toMatchObject({ toStatus: 'CANCELLED', actor: 'STORE' });
+    });
+
     it('pedido de outro cliente responde 404, igual a pedido inexistente', async () => {
         const { id } = await placeOrder();
         const stranger = await createCustomer();

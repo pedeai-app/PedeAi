@@ -58,12 +58,19 @@ const HISTORY_ORDER: OrderOption = [
     [{ model: OrderStatusChange, as: "history" }, "toStatus", "ASC"],
 ];
 
-// A criacao e sempre do cliente, mesmo nos registros antigos sem autor (backfill).
+// So duas mudancas sao do cliente: a criacao (inclusive nos registros antigos sem
+// autor, do backfill) e o cancelamento do pendente pela rota dele. O resto e da
+// loja, mesmo quando o atendente movimenta um pedido feito com a propria conta.
 function actorOf(change: OrderStatusChange, customerId: number): HistoryActor {
-    if (change.fromStatus === null || change.createdBy === customerId) {
+    if (change.fromStatus === null) {
         return "CUSTOMER";
     }
-    return "STORE";
+    const cancelledByCustomer =
+        change.createdBy === customerId
+        && change.fromStatus === OrderStatus.PENDING
+        && change.toStatus === OrderStatus.CANCELLED
+        && change.reason === CancellationReason.CUSTOMER_REQUEST;
+    return cancelledByCustomer ? "CUSTOMER" : "STORE";
 }
 
 export interface CheckoutInput {
