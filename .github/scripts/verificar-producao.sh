@@ -18,7 +18,9 @@ checar() {
   local nome=$1 url=$2 padrao=$3
   local resposta codigo corpo
   for tentativa in $(seq 1 "$TENTATIVAS"); do
-    resposta=$(curl -s -m 30 -w $'\n%{http_code}' "$url" || true)
+    # no-cache: o Worker do site serve o catalogo da borda por 60 s; sem isto a
+    # checagem do banco poderia passar com uma copia antiga, sem tocar a API nova.
+    resposta=$(curl -s -m 30 -H 'Cache-Control: no-cache' -w $'\n%{http_code}' "$url" || true)
     codigo=${resposta##*$'\n'}
     corpo=${resposta%$'\n'*}
     if [ "$codigo" = "200" ] && grep -qE "$padrao" <<<"$corpo"; then

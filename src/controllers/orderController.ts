@@ -113,6 +113,24 @@ class OrderController {
         }
     }
 
+    async getCustomerOrder(req: Request, res: Response) {
+        try {
+            const order = await orderService.getCustomerOrder(req.user!.id, Number(req.params.orderId));
+            return res.json(order);
+        } catch (error) {
+            return sendStatusError(res, error);
+        }
+    }
+
+    async cancelByCustomer(req: Request, res: Response) {
+        try {
+            const order = await orderService.cancelByCustomer(req.user!.id, Number(req.params.orderId), req.body?.note);
+            return res.json(order);
+        } catch (error) {
+            return sendStatusError(res, error);
+        }
+    }
+
     async listCustomerOrders(req: Request, res: Response) {
 
         try {

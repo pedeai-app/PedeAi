@@ -55,6 +55,12 @@ export const updateStatusValidator = [
     noteRule(),
 ];
 
+// O motivo e sempre CUSTOMER_REQUEST: o cliente so escreve a observacao.
+export const customerCancelValidator = [
+    orderIdParam(),
+    noteRule(),
+];
+
 export const rejectOrderValidator = [
     orderIdParam(),
     ...reasonRules(null),

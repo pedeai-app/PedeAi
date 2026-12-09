@@ -150,8 +150,9 @@ export const swaggerSpec = {
                         type: "array",
                         items: {
                             type: "object",
+                            required: ["mensagem"],
                             properties: {
-                                campo: { type: "string", nullable: true, description: "Caminho do campo; ausente em erro que nao e de campo", example: "email" },
+                                campo: { type: "string", description: "Caminho do campo; ausente em erro que nao e de campo", example: "email" },
                                 mensagem: { type: "string", example: "O email e obrigatorio." },
                             },
                         },
@@ -602,6 +603,40 @@ export const swaggerSpec = {
                 properties: {
                     reason: { type: "string", enum: CANCELLATION_REASONS, example: "OUT_OF_STOCK" },
                     note: { type: "string", maxLength: 500, description: "Mostrada ao cliente. Obrigatoria com reason OTHER.", example: "Acabou a IPA 500ml" },
+                },
+            },
+            CustomerOrderHistoryEntry: {
+                type: "object",
+                description: "Registro da linha do tempo como o cliente ve: sem nome nem id de operador.",
+                properties: {
+                    id: { type: "string", format: "uuid" },
+                    fromStatus: { type: "string", nullable: true, enum: ["PENDING", "CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"], description: "Nulo no registro de criacao" },
+                    toStatus: { type: "string", enum: ["PENDING", "CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"] },
+                    reason: { type: "string", nullable: true, enum: CANCELLATION_REASONS },
+                    note: { type: "string", nullable: true },
+                    actor: { type: "string", enum: ["CUSTOMER", "STORE"], description: "CUSTOMER: o proprio cliente; STORE: a loja" },
+                    createdAt: { type: "string", format: "date-time" },
+                },
+            },
+            CustomerOrderDetail: {
+                allOf: [
+                    { $ref: "#/components/schemas/Order" },
+                    {
+                        type: "object",
+                        properties: {
+                            history: {
+                                type: "array",
+                                description: "Do mais antigo para o mais novo.",
+                                items: { $ref: "#/components/schemas/CustomerOrderHistoryEntry" },
+                            },
+                        },
+                    },
+                ],
+            },
+            CustomerCancelInput: {
+                type: "object",
+                properties: {
+                    note: { type: "string", maxLength: 500, description: "Opcional. O motivo e sempre CUSTOMER_REQUEST.", example: "Pedi o produto errado" },
                 },
             },
             OrderStatusChange: {
@@ -1209,7 +1244,7 @@ export const swaggerSpec = {
                 description:
                     "Grava ROLE_CHANGED em logs_auditoria com o papel anterior e o novo. Quem passa a CUSTOMER " +
                     "perde o PIN e as permissoes extras. O admin nao altera o proprio papel. O token de quem foi " +
-                    "alterado segue com o papel antigo ate expirar; rotas com requirePermission leem o papel do banco.",
+                    "alterado continua valido, mas o papel vale na hora: o authMiddleware le o papel do banco a cada requisicao.",
                 security: bearerAuth,
                 requestBody: {
                     required: true,
@@ -1788,6 +1823,45 @@ export const swaggerSpec = {
                         content: { "application/json": { schema: paginatedResponse("#/components/schemas/Order") } },
                     },
                     "401": { $ref: "#/components/responses/Unauthorized" },
+                },
+            },
+        },
+        "/orders/my-orders/{orderId}": {
+            get: {
+                tags: ["Pedidos"],
+                summary: "Pedido do cliente autenticado, com a linha do tempo",
+                security: bearerOrApiToken,
+                description: "Pedido de outro cliente responde 404, como o inexistente, para nao revelar que existe.",
+                parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
+                responses: {
+                    "200": { description: "Pedido", content: { "application/json": { schema: { $ref: "#/components/schemas/CustomerOrderDetail" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/orders/my-orders/{orderId}/cancel": {
+            post: {
+                tags: ["Pedidos"],
+                summary: "Cliente cancela o proprio pedido pendente",
+                security: bearerAuth,
+                description:
+                    "So enquanto PENDING (ADR-0005 §2.4). Grava o historico com o motivo CUSTOMER_REQUEST, devolve o estoque " +
+                    "e registra ORDER_CANCELLED_BY_CUSTOMER. Se a loja aceitar ao mesmo tempo, um dos dois recebe 409. " +
+                    "Token de API recebe 403 (escopo de leitura).",
+                parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
+                requestBody: {
+                    required: false,
+                    content: { "application/json": { schema: { $ref: "#/components/schemas/CustomerCancelInput" } } },
+                },
+                responses: {
+                    "200": { description: "Pedido cancelado", content: { "application/json": { schema: { $ref: "#/components/schemas/Order" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Token de API so pode consultar", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "409": { description: "O pedido nao esta mais pendente", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
         },
