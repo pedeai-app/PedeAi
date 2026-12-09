@@ -88,6 +88,21 @@ describe('Historico do pedido', () => {
         expect(JSON.stringify(res.body.history)).not.toMatch(/email|password|senha/);
     });
 
+    it('registros no mesmo instante seguem a ordem do fluxo', async () => {
+        const admin = await createAdmin();
+        const { id } = await placeOrder();
+        // Como o backfill grava quando updatedAt <= createdAt: mesma data nos dois.
+        const sameInstant = new Date('2026-11-05T12:00:00Z');
+        await OrderStatusChange.update({ createdAt: sameInstant }, { where: { orderId: id } });
+        await OrderStatusChange.create({
+            orderId: id, fromStatus: 'PENDING', toStatus: 'CONFIRMED', origin: 'API', createdAt: sameInstant,
+        });
+
+        const res = await request(app).get(`/orders/${id}`).set(auth(admin));
+
+        expect(res.body.history.map((h: { toStatus: string }) => h.toStatus)).toEqual(['PENDING', 'CONFIRMED']);
+    });
+
     it('pedido que nao existe responde 404', async () => {
         const admin = await createAdmin();
 
@@ -266,6 +281,36 @@ describe('PATCH /orders/:orderId/status', () => {
 
         const change = await OrderStatusChange.findOne({ where: { orderId: id, toStatus: 'CONFIRMED' } });
         expect(change!.reason).toBeNull();
+    });
+
+    it.each([
+        ['OTHER sem observacao', { reason: 'OTHER' }],
+        ['motivo vazio', { reason: '' }],
+        ['motivo fora da lista', { reason: 'SEM_VONTADE' }],
+        ['observacao vazia', { note: '' }],
+    ])('fora do cancelamento, motivo e ignorado mesmo invalido (%s)', async (_label, extra) => {
+        const admin = await createAdmin();
+        const { id } = await placeOrder();
+
+        const res = await patchStatus(admin, id, { status: 'CONFIRMED', ...extra });
+
+        expect(res.status).toBe(200);
+        const change = await OrderStatusChange.findOne({ where: { orderId: id, toStatus: 'CONFIRMED' } });
+        expect(change!.reason).toBeNull();
+    });
+
+    it('id acima do INTEGER do Postgres responde 422, nao 500', async () => {
+        const admin = await createAdmin();
+        const huge = '9999999999';
+
+        for (const res of [
+            await request(app).get(`/orders/${huge}`).set(auth(admin)),
+            await request(app).post(`/orders/${huge}/accept`).set(auth(admin)),
+            await request(app).post(`/orders/${huge}/reject`).set(auth(admin)).send({ reason: 'OUT_OF_STOCK' }),
+            await request(app).patch(`/orders/${huge}/status`).set(auth(admin)).send({ status: 'CONFIRMED' }),
+        ]) {
+            expect(res.status).toBe(422);
+        }
     });
 
     it('status invalido no filtro da listagem responde 422', async () => {

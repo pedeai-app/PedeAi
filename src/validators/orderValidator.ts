@@ -2,43 +2,48 @@ import { body, param, query } from "express-validator";
 import { OrderStatus } from "../enum/OrderStatus";
 import { DeliveryType } from "../enum/DeliveryType";
 import { CancellationReason, CANCELLATION_NOTE_MAX } from "../enum/CancellationReason";
+import { addressIdRule, addressRules, MAX_ID } from "./deliveryValidator";
+import { ADDRESS_TOO_LONG, fitsAddressColumn } from "../utils/formatAddress";
 
 const REASONS = Object.values(CancellationReason);
 
-const reasonRule = (required: boolean) => {
-    const rule = body("reason");
-    return (required ? rule.exists({ values: "falsy" }).withMessage("Informe o motivo.").bail() : rule.optional({ values: "null" }))
+// Teto do INTEGER do Postgres: acima dele o findByPk estouraria em 500.
+const orderIdParam = () =>
+    param("orderId")
+        .isInt({ min: 1, max: MAX_ID }).withMessage("O id do pedido deve ser um número inteiro válido.");
+
+// As regras de motivo valem so quando o pedido vai para CANCELLED; nos outros
+// status o motivo e ignorado (o service tambem descarta). `cancelling` e nulo na
+// recusa, que e sempre um cancelamento.
+type Condition = ReturnType<typeof body> | null;
+
+const onlyWhen = <T extends ReturnType<typeof body>>(rule: T, cancelling: Condition) =>
+    cancelling ? rule.if(cancelling) : rule;
+
+const reasonRules = (cancelling: Condition) => [
+    onlyWhen(body("reason"), cancelling)
+        .exists({ values: "falsy" }).withMessage("Informe o motivo do cancelamento.").bail()
         // isIn confere array item a item e deixaria ["OTHER"] passar.
         .isString().withMessage("O motivo deve ser um texto.").bail()
-        .isIn(REASONS).withMessage(`O motivo deve ser um dos valores: ${REASONS.join(", ")}.`);
-};
+        .isIn(REASONS).withMessage(`O motivo deve ser um dos valores: ${REASONS.join(", ")}.`).bail()
+        // Motivo OTHER sem observacao nao diz nada ao cliente.
+        .custom((reason: string, { req }) =>
+            reason !== CancellationReason.OTHER
+            || (typeof req.body?.note === "string" && req.body.note.trim() !== ""))
+        .withMessage("Descreva o motivo na observação."),
+];
 
+// A observacao vale em qualquer mudanca (ex.: "saiu com o motoboy"): so tipo e tamanho.
 const noteRule = () =>
     body("note")
         .optional({ values: "null" })
         .isString().withMessage("A observação deve ser um texto.").bail()
-        .isLength({ max: CANCELLATION_NOTE_MAX }).withMessage(`A observação deve ter até ${CANCELLATION_NOTE_MAX} caracteres.`)
-        .bail()
-        // Motivo OTHER sem observacao nao diz nada ao cliente.
-        .custom((note: string, { req }) => req.body?.reason !== CancellationReason.OTHER || note.trim() !== "")
-        .withMessage("Descreva o motivo na observação.");
+        .isLength({ max: CANCELLATION_NOTE_MAX }).withMessage(`A observação deve ter até ${CANCELLATION_NOTE_MAX} caracteres.`);
 
-// Com reason=OTHER e note ausente, o noteRule (optional) nem roda: esta regra cobre.
-const otherNeedsNote = () =>
-    body("reason")
-        .custom((reason: unknown, { req }) => reason !== CancellationReason.OTHER || typeof req.body?.note === "string")
-        .withMessage("Descreva o motivo na observação.");
-import { addressIdRule, addressRules } from "./deliveryValidator";
-import { ADDRESS_TOO_LONG, fitsAddressColumn } from "../utils/formatAddress";
-
-export const orderIdParamValidator = [
-    param("orderId")
-        .isInt({ gt: 0 }).withMessage("O id do pedido deve ser um número inteiro válido."),
-];
+export const orderIdParamValidator = [orderIdParam()];
 
 export const updateStatusValidator = [
-    param("orderId")
-        .isInt({ gt: 0 }).withMessage("O id do pedido deve ser um número inteiro válido."),
+    orderIdParam(),
 
     body("status")
         .notEmpty().withMessage("O status é obrigatório.")
@@ -46,20 +51,13 @@ export const updateStatusValidator = [
         .isIn(Object.values(OrderStatus))
         .withMessage(`O status deve ser um dos valores: ${Object.values(OrderStatus).join(", ")}.`),
 
-    // Cancelar exige motivo; nos outros status ele e ignorado.
-    body("reason")
-        .if(body("status").equals(OrderStatus.CANCELLED))
-        .exists({ values: "falsy" }).withMessage("Informe o motivo do cancelamento."),
-    reasonRule(false),
-    otherNeedsNote(),
+    ...reasonRules(body("status").equals(OrderStatus.CANCELLED)),
     noteRule(),
 ];
 
 export const rejectOrderValidator = [
-    param("orderId")
-        .isInt({ gt: 0 }).withMessage("O id do pedido deve ser um número inteiro válido."),
-    reasonRule(true),
-    otherNeedsNote(),
+    orderIdParam(),
+    ...reasonRules(null),
     noteRule(),
 ];
 

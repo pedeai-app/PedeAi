@@ -274,7 +274,12 @@ class OrderService {
                     include: [{ model: Customer, as: "author", attributes: ["id", "name"] }],
                 },
             ],
-            order: [[{ model: OrderStatusChange, as: "history" }, "createdAt", "ASC"]],
+            // Desempate pelo status: registros no mesmo instante (o backfill grava dois
+            // com a mesma data quando updatedAt <= createdAt) seguem a ordem do fluxo.
+            order: [
+                [{ model: OrderStatusChange, as: "history" }, "createdAt", "ASC"],
+                [{ model: OrderStatusChange, as: "history" }, "toStatus", "ASC"],
+            ],
         });
 
         if (!order) {

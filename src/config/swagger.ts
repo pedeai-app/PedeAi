@@ -608,10 +608,12 @@ export const swaggerSpec = {
                 type: "object",
                 properties: {
                     id: { type: "string", format: "uuid" },
+                    orderId: { type: "integer", example: 123 },
                     fromStatus: { type: "string", nullable: true, enum: ["PENDING", "CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"], description: "Nulo no registro de criacao" },
                     toStatus: { type: "string", enum: ["PENDING", "CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"] },
                     reason: { type: "string", nullable: true, enum: CANCELLATION_REASONS },
                     note: { type: "string", nullable: true },
+                    createdBy: { type: "integer", nullable: true, description: "Quem mudou; nulo nos registros de pedidos antigos" },
                     author: { $ref: "#/components/schemas/AuditPerson" },
                     origin: { type: "string", enum: ["API", "PDV"] },
                     createdAt: { type: "string", format: "date-time" },
@@ -727,6 +729,10 @@ export const swaggerSpec = {
             },
             Forbidden: {
                 description: "Sem permissao (requer role ADMIN)",
+                content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+            },
+            ForbiddenOrders: {
+                description: "Sem a permissao MANAGE_ORDERS (ADMIN e CASHIER pelo papel)",
                 content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
             },
             ForbiddenRegistrations: {
@@ -1763,7 +1769,7 @@ export const swaggerSpec = {
                         content: { "application/json": { schema: paginatedResponse("#/components/schemas/Order") } },
                     },
                     "401": { $ref: "#/components/responses/Unauthorized" },
-                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "403": { $ref: "#/components/responses/ForbiddenOrders" },
                 },
             },
         },
@@ -1856,34 +1862,34 @@ export const swaggerSpec = {
                         content: { "application/json": { schema: { type: "object", properties: { count: { type: "integer", example: 2 } } } } },
                     },
                     "401": { $ref: "#/components/responses/Unauthorized" },
-                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "403": { $ref: "#/components/responses/ForbiddenOrders" },
                 },
             },
         },
-        "/orders/{pedidoId}/accept": {
+        "/orders/{orderId}/accept": {
             post: {
                 tags: ["Pedidos"],
                 summary: "Aceita um pedido pendente (MANAGE_ORDERS)",
                 security: bearerAuth,
                 description: "PENDING -> CONFIRMED. Grava o historico e o log ORDER_ACCEPTED. Dois aceites ao mesmo tempo: um 200 e um 409.",
-                parameters: [{ name: "pedidoId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
+                parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
                 responses: {
                     "200": { description: "Pedido confirmado", content: { "application/json": { schema: { $ref: "#/components/schemas/Order" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
-                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "403": { $ref: "#/components/responses/ForbiddenOrders" },
                     "404": { $ref: "#/components/responses/NotFound" },
                     "409": { description: "O pedido nao esta mais pendente", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
         },
-        "/orders/{pedidoId}/reject": {
+        "/orders/{orderId}/reject": {
             post: {
                 tags: ["Pedidos"],
                 summary: "Recusa um pedido pendente com motivo (MANAGE_ORDERS)",
                 security: bearerAuth,
                 description: "PENDING -> CANCELLED. Devolve o estoque e grava o historico com o motivo e o log ORDER_REJECTED.",
-                parameters: [{ name: "pedidoId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
+                parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
                 requestBody: {
                     required: true,
                     content: { "application/json": { schema: { $ref: "#/components/schemas/RejectOrderInput" } } },
@@ -1891,31 +1897,31 @@ export const swaggerSpec = {
                 responses: {
                     "200": { description: "Pedido recusado", content: { "application/json": { schema: { $ref: "#/components/schemas/Order" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
-                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "403": { $ref: "#/components/responses/ForbiddenOrders" },
                     "404": { $ref: "#/components/responses/NotFound" },
                     "409": { description: "O pedido nao esta mais pendente", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
         },
-        "/orders/{pedidoId}": {
+        "/orders/{orderId}": {
             get: {
                 tags: ["Pedidos"],
                 summary: "Obtem um pedido por id, com a linha do tempo (MANAGE_ORDERS)",
                 security: bearerOrApiToken,
                 parameters: [
-                    { name: "pedidoId", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
+                    { name: "orderId", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
                 ],
                 responses: {
                     "200": { description: "Pedido", content: { "application/json": { schema: { $ref: "#/components/schemas/OrderDetail" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
-                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "403": { $ref: "#/components/responses/ForbiddenOrders" },
                     "404": { $ref: "#/components/responses/NotFound" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
         },
-        "/orders/{pedidoId}/status": {
+        "/orders/{orderId}/status": {
             patch: {
                 tags: ["Pedidos"],
                 summary: "Avanca ou cancela um pedido (MANAGE_ORDERS)",
@@ -1926,7 +1932,7 @@ export const swaggerSpec = {
                     "CANCELLED vale de qualquer status aberto, exige reason e devolve o estoque. DELIVERED e CANCELLED sao finais. " +
                     "Grava o historico e o log ORDER_STATUS_CHANGED (ou ORDER_ACCEPTED/ORDER_REJECTED saindo de PENDING).",
                 parameters: [
-                    { name: "pedidoId", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
+                    { name: "orderId", in: "path", required: true, schema: { type: "integer", minimum: 1 } },
                 ],
                 requestBody: {
                     required: true,
@@ -1937,7 +1943,7 @@ export const swaggerSpec = {
                     "404": { $ref: "#/components/responses/NotFound" },
                     "409": { description: "Passo fora da sequencia, ou pedido ja entregue ou cancelado", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
-                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "403": { $ref: "#/components/responses/ForbiddenOrders" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
