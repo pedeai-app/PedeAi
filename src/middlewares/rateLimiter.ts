@@ -1,6 +1,7 @@
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import type { Request } from "express";
 import { BEHIND_PROXY } from "../config/proxy";
+import { persistentStore } from "./postgresRateLimitStore";
 
 /**
  * Quem esta sendo limitado.
@@ -26,6 +27,14 @@ function visitorKey(req: Request): string {
     return ipKeyGenerator(req.ip ?? "");
 }
 
+// Os limitadores sensiveis (login, cadastro, frete, checkout, criacao de token)
+// guardam o contador no Postgres (issue #47): na memoria ele zerava quando o
+// container dormia ou era trocado no deploy. As rotas deles ja consultam o banco,
+// entao a escrita a mais nao acorda o Neon. Banco fora deixa passar, com log.
+//
+// O geral por IP fica na memoria de proposito: no banco seria uma escrita em
+// TODA requisicao, inclusive no catalogo publico, e manteria o Neon acordado.
+
 // Limitador geral da API: protege contra abuso/scraping sem atrapalhar
 // o uso normal. Janela de 15 minutos. A folga e para o Wi-Fi da loja, onde
 // clientes e lojista dividem o mesmo IP, e para o lojista fotografando o catalogo
@@ -44,6 +53,8 @@ export const apiLimiter = rateLimit({
 // Limitador estrito para o login: dificulta ataques de forca bruta de
 // credenciais. Apenas tentativas mal-sucedidas contam para o limite.
 export const loginLimiter = rateLimit({
+    store: persistentStore("login:"),
+    passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: 5,
     keyGenerator: visitorKey,
@@ -58,6 +69,8 @@ export const loginLimiter = rateLimit({
 // contam de proposito (ao contrario do login): o que se quer conter e a criacao
 // de contas em massa, nao a tentativa que falha.
 export const registerLimiter = rateLimit({
+    store: persistentStore("register:"),
+    passOnStoreError: true,
     windowMs: 60 * 60 * 1000,
     limit: 5,
     keyGenerator: visitorKey,
@@ -68,6 +81,8 @@ export const registerLimiter = rateLimit({
 
 // Cotacao de frete e busca de endereco: publicas e pagas pela cota do mapa.
 export const deliveryLimiter = rateLimit({
+    store: persistentStore("delivery:"),
+    passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: 30,
     keyGenerator: visitorKey,
@@ -79,6 +94,8 @@ export const deliveryLimiter = rateLimit({
 // Fechamento do pedido: com entrega, cada tentativa consulta o mapa. Conta por
 // cliente (vem depois do authMiddleware), para nao barrar quem divide a rede.
 export const checkoutLimiter = rateLimit({
+    store: persistentStore("checkout:"),
+    passOnStoreError: true,
     windowMs: 15 * 60 * 1000,
     limit: 20,
     keyGenerator: (req) => `customer:${req.user!.id}`,
@@ -93,6 +110,8 @@ export const checkoutLimiter = rateLimit({
 export const API_TOKEN_CREATION_LIMIT = 20;
 
 export const apiTokenCreationLimiter = rateLimit({
+    store: persistentStore("api-token-creation:"),
+    passOnStoreError: true,
     windowMs: 60 * 60 * 1000,
     limit: API_TOKEN_CREATION_LIMIT,
     keyGenerator: (req) => `admin:${req.user!.id}`,
