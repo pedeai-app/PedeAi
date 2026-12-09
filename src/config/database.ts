@@ -13,6 +13,7 @@ import { CustomerAddress } from '../models/CustomerAddress';
 import { PaymentMethod } from '../models/PaymentMethod';
 import { Holiday } from '../models/Holiday';
 import { ApiToken } from '../models/ApiToken';
+import { OrderStatusChange } from '../models/OrderStatusChange';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -23,5 +24,5 @@ if (!databaseUrl) {
 export const sequelize = new Sequelize(databaseUrl, {
     dialect: 'postgres',
     logging: false,
-    models: [Customer, Product, Cart, CartItem, Order, OrderItem, Category, UserPermission, AuditLog, DeliveryConfig, CustomerAddress, PaymentMethod, Holiday, ApiToken],
+    models: [Customer, Product, Cart, CartItem, Order, OrderItem, Category, UserPermission, AuditLog, DeliveryConfig, CustomerAddress, PaymentMethod, Holiday, ApiToken, OrderStatusChange],
 });

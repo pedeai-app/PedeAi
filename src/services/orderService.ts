@@ -16,6 +16,18 @@ import { DeliveryType } from "../enum/DeliveryType";
 import { formatAddress } from "../utils/formatAddress";
 import addressService from "./addressService";
 import { toCents } from "../utils/money";
+import { OrderStatusChange } from "../models/OrderStatusChange";
+import { CancellationReason } from "../enum/CancellationReason";
+import { AuditAction } from "../enum/AuditAction";
+import { Origin } from "../enum/Origin";
+import auditLogService from "./auditLogService";
+import { canTransition, ORDER_STATUS_LABELS, OrderStatusError } from "./orderTransitions";
+
+export interface StatusChangeInput {
+    status: OrderStatus;
+    reason?: CancellationReason | null;
+    note?: string | null;
+}
 
 export interface CheckoutInput {
     invoiceCpf?: string | null;
@@ -174,6 +186,17 @@ class OrderService {
                 }
             );
 
+            await OrderStatusChange.create(
+                {
+                    orderId: order.id,
+                    fromStatus: null,
+                    toStatus: OrderStatus.PENDING,
+                    createdBy: customerId,
+                    origin: Origin.API,
+                },
+                { transaction },
+            );
+
             await OrderItem.bulkCreate(
                 stockUpdates.map(({ product, quantity }) => ({
                     orderId: order.id,
@@ -245,14 +268,25 @@ class OrderService {
             include: [
                 { model: Customer, attributes: ["id", "name", "email", "phone"] },
                 { model: OrderItem, include: [Product] },
+                {
+                    model: OrderStatusChange,
+                    as: "history",
+                    include: [{ model: Customer, as: "author", attributes: ["id", "name"] }],
+                },
             ],
+            order: [[{ model: OrderStatusChange, as: "history" }, "createdAt", "ASC"]],
         });
 
         if (!order) {
-            throw new Error("Pedido não encontrado");
+            throw new OrderStatusError("NOT_FOUND", "Pedido não encontrado.");
         }
 
         return order;
+    }
+
+    // Contador do menu do painel. Usa o indice parcial pedidos_pendentes.
+    async countPending(): Promise<number> {
+        return Order.count({ where: { status: OrderStatus.PENDING } });
     }
 
 
@@ -267,36 +301,88 @@ class OrderService {
         });
     }
 
-    async updateOrderStatus(orderId: number, status: string) {
+    // Aceite da loja: so de PENDING. Dois atendentes aceitando ao mesmo tempo dao
+    // um 200 e um 409, porque o segundo encontra o pedido ja confirmado.
+    async accept(orderId: number, actorId: number) {
+        return this.changeStatus(orderId, { status: OrderStatus.CONFIRMED }, actorId, OrderStatus.PENDING);
+    }
 
-        if(!Object.values(OrderStatus).includes(status as OrderStatus)) {
-            throw new Error("Status inválido");
+    // Recusa da loja: so de PENDING, sempre com motivo.
+    async reject(orderId: number, input: Omit<StatusChangeInput, "status">, actorId: number) {
+        return this.changeStatus(orderId, { ...input, status: OrderStatus.CANCELLED }, actorId, OrderStatus.PENDING);
+    }
+
+    // Mudanca de status pela loja (ADR-0005 §2.1). Trava o pedido, confere a
+    // sequencia e grava o historico e o log na mesma transacao. Cancelar devolve o
+    // estoque e exige motivo.
+    async changeStatus(orderId: number, input: StatusChangeInput, actorId: number, requiredFrom?: OrderStatus) {
+        const to = input.status;
+        const reason = to === OrderStatus.CANCELLED ? input.reason ?? null : null;
+        const note = input.note?.trim() || null;
+
+        // O validator ja barra; repetido aqui porque o service e a fronteira da regra.
+        if (to === OrderStatus.CANCELLED && !reason) {
+            throw new OrderStatusError("INVALID", "Informe o motivo do cancelamento.");
+        }
+        if (reason === CancellationReason.OTHER && !note) {
+            throw new OrderStatusError("INVALID", "Descreva o motivo na observação.");
         }
 
         return await sequelize.transaction(async (transaction) => {
-            // Trava o pedido: dois cancelamentos ao mesmo tempo devolveriam o
-            // estoque duas vezes.
             const order = await Order.findByPk(orderId, {
                 transaction,
                 lock: Transaction.LOCK.UPDATE,
             });
 
             if (!order) {
-                throw new Error("Pedido não encontrado");
+                throw new OrderStatusError("NOT_FOUND", "Pedido não encontrado.");
             }
 
-            if (order.status === OrderStatus.CANCELLED && status !== OrderStatus.CANCELLED) {
-                throw new Error("Pedido cancelado não pode ser reaberto.");
+            const from = order.status;
+
+            if (requiredFrom !== undefined && from !== requiredFrom) {
+                throw new OrderStatusError(
+                    "CONFLICT",
+                    `O pedido não está mais ${ORDER_STATUS_LABELS[requiredFrom]}: está ${ORDER_STATUS_LABELS[from]}.`,
+                );
+            }
+            if (!canTransition(from, to, order.deliveryType)) {
+                throw new OrderStatusError(
+                    "CONFLICT",
+                    `Pedido ${ORDER_STATUS_LABELS[from]} não pode passar para ${ORDER_STATUS_LABELS[to]}.`,
+                );
             }
 
-            if (status === OrderStatus.CANCELLED && order.status !== OrderStatus.CANCELLED) {
+            if (to === OrderStatus.CANCELLED) {
                 await this.restock(order.id, transaction);
             }
 
-            order.status = status as OrderStatus;
+            order.status = to;
             await order.save({ transaction });
+
+            await OrderStatusChange.create(
+                { orderId: order.id, fromStatus: from, toStatus: to, reason, note, createdBy: actorId, origin: Origin.API },
+                { transaction },
+            );
+
+            await auditLogService.record(
+                {
+                    action: this.auditActionFor(from, to),
+                    userId: order.customerId,
+                    createdBy: actorId,
+                    details: { orderId: order.id, from, to, reason, note },
+                },
+                transaction,
+            );
+
             return order;
         });
+    }
+
+    private auditActionFor(from: OrderStatus, to: OrderStatus): AuditAction {
+        if (from === OrderStatus.PENDING && to === OrderStatus.CONFIRMED) return AuditAction.ORDER_ACCEPTED;
+        if (from === OrderStatus.PENDING && to === OrderStatus.CANCELLED) return AuditAction.ORDER_REJECTED;
+        return AuditAction.ORDER_STATUS_CHANGED;
     }
 
     private async restock(orderId: number, transaction: Transaction) {

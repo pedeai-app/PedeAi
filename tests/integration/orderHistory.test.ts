@@ -15,8 +15,9 @@ describe('Historico de pedidos (com banco)', () => {
         return { customer, id: res.body.id as number };
     }
 
+    // Cancelar exige motivo (ADR-0005); nos outros status ele e ignorado.
     const mudarStatus = (token: string, id: number, status: string) =>
-        request(app).patch(`/orders/${id}/status`).set(auth(token)).send({ status });
+        request(app).patch(`/orders/${id}/status`).set(auth(token)).send({ status, reason: 'OUT_OF_STOCK' });
 
     it('recusa excluir produto vendido e preserva os itens', async () => {
         const admin = await createAdmin();
@@ -64,7 +65,8 @@ describe('Historico de pedidos (com banco)', () => {
         const { id } = await pedido(product, 3);
 
         expect((await mudarStatus(admin, id, 'CANCELLED')).status).toBe(200);
-        expect((await mudarStatus(admin, id, 'CANCELLED')).status).toBe(200);
+        // O segundo cancelamento e recusado: cancelado e final.
+        expect((await mudarStatus(admin, id, 'CANCELLED')).status).toBe(409);
 
         await product.reload();
         expect(product.stock).toBe(5);
@@ -77,7 +79,7 @@ describe('Historico de pedidos (com banco)', () => {
 
         const res = await mudarStatus(admin, id, 'PENDING');
 
-        expect(res.status).toBe(400);
+        expect(res.status).toBe(409);
     });
 
     it('lista os pedidos do mais recente para o mais antigo', async () => {

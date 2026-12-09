@@ -9,6 +9,8 @@ import { createAdmin, createCashier, createCustomer, DEFAULT_PASSWORD, tokenFor 
 // teste pega.
 const CASHIER_PERMISSIONS = [
     'CASH_MOVEMENTS',
+    // Atender pedido online e do balcao (ADR-0005).
+    'MANAGE_ORDERS',
     'OPEN_CASH_SESSION',
     'RETURN_OPEN_SESSION_SALE',
     'SELL',
