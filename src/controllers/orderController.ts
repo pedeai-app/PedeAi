@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import orderService, { OrderFilters } from "../services/orderService";
 import { AddressNotFoundError } from "../services/addressService";
+import { StoreClosedError } from "../services/storeHoursService";
 import { OrderStatus } from "../enum/OrderStatus";
 import { getPaginationParams, buildPaginatedResult } from "../utils/pagination";
 import { OrderStatusError, OrderStatusErrorReason } from "../services/orderTransitions";
@@ -53,6 +54,9 @@ class OrderController {
 
         } catch (error: any) {
 
+            if (error instanceof StoreClosedError) {
+                return res.status(409).json({ message: error.message, nextOpeningAt: error.nextOpeningAt });
+            }
             const status = error instanceof AddressNotFoundError ? 404 : 400;
             return res.status(status).json({ message: error.message });
         }
