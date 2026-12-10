@@ -2,8 +2,8 @@
 
 /**
  * Horario de funcionamento da loja (issue #77): um turno por linha, mais de um por
- * dia se houver intervalo. O dia e o da abertura; fechaAs <= abreAs passa da
- * meia-noite. Tabela vazia = loja sem horario, aceita pedido a qualquer hora.
+ * dia se houver intervalo. O dia e o da abertura; fechaAs antes de abreAs passa da
+ * meia-noite (iguais a API recusa). Tabela vazia = loja sem horario, aceita pedido a qualquer hora.
  */
 module.exports = {
     async up(queryInterface, Sequelize) {

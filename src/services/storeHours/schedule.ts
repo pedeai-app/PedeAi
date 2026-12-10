@@ -1,10 +1,10 @@
 // Conta do horario de funcionamento, sem banco: recebe os turnos e o instante.
 //
-// Um turno pertence ao dia em que abre. Fechar antes (ou na mesma hora) de abrir
-// quer dizer que passa da meia-noite: sexta 18:00 -> 02:00 fecha no sabado de madrugada.
+// Um turno pertence ao dia em que abre. Fechar antes de abrir quer dizer que passa
+// da meia-noite (abrir e fechar na mesma hora o validator recusa): sexta 18:00 -> 02:00 fecha no sabado de madrugada.
 // A semana vira uma volta de 7 * 1440 minutos, e cada turno, um trecho dela.
 
-export const STORE_TIMEZONE = "America/Sao_Paulo";
+import { STORE_TIME_ZONE } from "../../utils/storeTime";
 
 export interface Shift {
     // 0 = domingo ... 6 = sabado, como o Date.getDay().
@@ -32,7 +32,7 @@ const WEEKDAY_INDEX: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, 
 const WEEKDAY_NAMES = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
 
 const LOCAL_PARTS = new Intl.DateTimeFormat("en-US", {
-    timeZone: STORE_TIMEZONE,
+    timeZone: STORE_TIME_ZONE,
     weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
@@ -117,12 +117,15 @@ export function statusAt(shifts: Shift[], now: Date): StoreHoursStatus {
     return { configured: true, open: false, closesAt: null, nextOpeningAt: at(wait) };
 }
 
-// "hoje às 18:00", "amanhã às 10:00", "sábado às 10:00".
+// "hoje às 18:00", "amanhã às 10:00", "sábado às 10:00". A espera conta do minuto
+// cheio de now, como no statusAt: com os segundos, uma abertura as 00:00 cairia
+// um minuto antes, ainda no dia anterior.
 export function describeOpening(now: Date, openingAt: Date): string {
-    const today = Math.floor(localMinuteOfWeek(now) / DAY);
-    const waitMinutes = Math.round((openingAt.getTime() - now.getTime()) / MINUTE_MS);
+    const nowMinute = localMinuteOfWeek(now);
+    const base = Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS;
+    const waitMinutes = Math.floor((openingAt.getTime() - base) / MINUTE_MS);
     const target = localMinuteOfWeek(openingAt);
-    const daysAhead = Math.floor((localMinuteOfWeek(now) + waitMinutes) / DAY) - today;
+    const daysAhead = Math.floor((nowMinute + waitMinutes) / DAY) - Math.floor(nowMinute / DAY);
     const time = `${String(Math.floor((target % DAY) / 60)).padStart(2, "0")}:${String(target % 60).padStart(2, "0")}`;
     const day = daysAhead === 0 ? "hoje" : daysAhead === 1 ? "amanhã" : WEEKDAY_NAMES[Math.floor(target / DAY)];
     return `${day} às ${time}`;

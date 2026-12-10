@@ -2,12 +2,14 @@ import { sequelize } from "../config/database";
 import { StoreShift } from "../models/StoreShift";
 import { AuditAction } from "../enum/AuditAction";
 import auditLogService from "./auditLogService";
-import { describeOpening, Shift, statusAt, STORE_TIMEZONE, StoreHoursStatus } from "./storeHours/schedule";
+import { describeOpening, findOverlap, Shift, statusAt, StoreHoursStatus } from "./storeHours/schedule";
+import { STORE_TIME_ZONE } from "../utils/storeTime";
+import { RegistrationError } from "./registrationError";
 
 const SHIFT_FIELDS = ["weekday", "opensAt", "closesAt"] as const;
 
 export interface StoreHours extends StoreHoursStatus {
-    timezone: string;
+    timeZone: string;
     shifts: Shift[];
 }
 
@@ -31,7 +33,7 @@ class StoreHoursService {
 
     async getHours(now = new Date()): Promise<StoreHours> {
         const shifts = await this.listShifts();
-        return { timezone: STORE_TIMEZONE, ...statusAt(shifts, now), shifts };
+        return { timeZone: STORE_TIME_ZONE, ...statusAt(shifts, now), shifts };
     }
 
     // Recusa o pedido fora do horario. Loja sem horario cadastrado aceita sempre.
@@ -44,8 +46,12 @@ class StoreHoursService {
     }
 
     // Substitui a semana inteira; o log guarda o antes e o depois. O validator ja
-    // conferiu formato e sobreposicao.
+    // conferiu formato e sobreposicao; a sobreposicao e conferida de novo aqui,
+    // porque turno cruzado grava uma semana que a conta do horario nao entende.
     async saveShifts(shifts: Shift[], userId: number, now = new Date()): Promise<StoreHours> {
+        if (findOverlap(shifts)) {
+            throw new RegistrationError("CONFLICT", "Há turnos que se sobrepõem.");
+        }
         return sequelize.transaction(async (transaction) => {
             // Dois saves ao mesmo tempo nao podem misturar as semanas.
             await sequelize.query("LOCK TABLE horarios_funcionamento IN EXCLUSIVE MODE", { transaction });
@@ -64,7 +70,7 @@ class StoreHoursService {
                 details: { before, after },
             }, transaction);
 
-            return { timezone: STORE_TIMEZONE, ...statusAt(after, now), shifts: after };
+            return { timeZone: STORE_TIME_ZONE, ...statusAt(after, now), shifts: after };
         });
     }
 }

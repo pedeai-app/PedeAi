@@ -63,6 +63,24 @@ describe('Horario de funcionamento', () => {
         expect(describeOpening(now, status.nextOpeningAt!)).toBe('quinta às 10:00');
     });
 
+    // A espera conta do minuto cheio: com os segundos, a abertura das 00:00 caia
+    // um minuto antes, ainda no dia anterior.
+    it('abertura a meia-noite diz amanha mesmo no fim do minuto', () => {
+        const shifts: Shift[] = [{ weekday: 5, opensAt: '00:00', closesAt: '06:00' }];
+        const now = local('2026-12-10T15:00:31');
+        const status = statusAt(shifts, now);
+
+        expect(status.nextOpeningAt).toEqual(local('2026-12-11T00:00:00'));
+        expect(describeOpening(now, status.nextOpeningAt!)).toBe('amanhã às 00:00');
+    });
+
+    it('abertura a meia-noite de sabado, vista da quinta, diz sabado', () => {
+        const shifts: Shift[] = [{ weekday: 6, opensAt: '00:00', closesAt: '06:00' }];
+        const now = local('2026-12-10T15:00:59');
+
+        expect(describeOpening(now, statusAt(shifts, now).nextOpeningAt!)).toBe('sábado às 00:00');
+    });
+
     it('na vespera diz amanha', () => {
         const now = local('2026-12-09T20:00:00');
         expect(describeOpening(now, statusAt(week, now).nextOpeningAt!)).toBe('amanhã às 10:00');

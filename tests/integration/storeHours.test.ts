@@ -9,6 +9,7 @@ import { UserPermission } from '../../src/models/UserPermission';
 import { AuditAction } from '../../src/enum/AuditAction';
 import { Permission } from '../../src/enum/Permission';
 import { localMinuteOfWeek, Shift } from '../../src/services/storeHours/schedule';
+import storeHoursService from '../../src/services/storeHoursService';
 import { createAdmin, createCartWith, createCashier, createCustomer, createProduct, tokenFor } from './helpers/factories';
 
 function auth(customer: Customer) {
@@ -38,7 +39,7 @@ describe('Horario de funcionamento (com banco)', () => {
 
         expect(res.status).toBe(200);
         expect(res.body).toEqual({
-            timezone: 'America/Sao_Paulo', configured: false, open: true, closesAt: null, nextOpeningAt: null, shifts: [],
+            timeZone: 'America/Sao_Paulo', configured: false, open: true, closesAt: null, nextOpeningAt: null, shifts: [],
         });
     });
 
@@ -92,22 +93,44 @@ describe('Horario de funcionamento (com banco)', () => {
         expect((await request(app).put('/store-hours').set(auth(cashier)).send(body)).status).toBe(200);
     });
 
+    const LIST = 'Envie os turnos numa lista de até 21.';
+    const WEEKDAY = 'Turno 1: o dia da semana deve ser um número de 0 (domingo) a 6 (sábado).';
+    const twoAt = (weekday: unknown) => ({
+        shifts: [
+            { weekday, opensAt: '10:00', closesAt: '14:00' },
+            { weekday, opensAt: '13:00', closesAt: '15:00' },
+        ],
+    });
+
+    // Uma mensagem so, em portugues, sem erro de JavaScript vazando na resposta.
     it.each([
-        ['sem a lista', {}],
-        ['lista que nao e lista', { shifts: 'seg 10h' }],
-        ['turno que nao e objeto', { shifts: [null] }],
-        ['dia fora de 0 a 6', { shifts: [{ weekday: 7, opensAt: '10:00', closesAt: '20:00' }] }],
-        ['hora sem dois digitos', { shifts: [{ weekday: 1, opensAt: '9:00', closesAt: '20:00' }] }],
-        ['hora 24', { shifts: [{ weekday: 1, opensAt: '10:00', closesAt: '24:00' }] }],
-        ['abre e fecha na mesma hora', { shifts: [{ weekday: 1, opensAt: '10:00', closesAt: '10:00' }] }],
-        ['mais de 21 turnos', { shifts: Array.from({ length: 22 }, (_, i) => ({ weekday: i % 7, opensAt: '10:00', closesAt: '11:00' })) }],
-    ])('recusa %s com 422', async (_label, body) => {
+        ['sem a lista', {}, LIST],
+        ['lista que nao e lista', { shifts: 'seg 10h' }, LIST],
+        ['mais de 21 turnos', { shifts: Array.from({ length: 22 }, (_, i) => ({ weekday: i % 7, opensAt: '10:00', closesAt: '11:00' })) }, LIST],
+        ['turno que nao e objeto', { shifts: [null] }, 'Turno 1: deve ser um objeto com weekday, opensAt e closesAt.'],
+        ['dia fora de 0 a 6', twoAt(7), WEEKDAY],
+        ['dia em texto, que escaparia da conta de sobreposicao', twoAt('4'), WEEKDAY],
+        ['hora sem dois digitos', { shifts: [{ weekday: 1, opensAt: '9:00', closesAt: '20:00' }] }, 'Turno 1: a abertura deve estar no formato HH:MM.'],
+        ['hora em lista', { shifts: [{ weekday: 1, opensAt: ['10:00'], closesAt: '20:00' }] }, 'Turno 1: a abertura deve estar no formato HH:MM.'],
+        ['hora 24', { shifts: [{ weekday: 1, opensAt: '10:00', closesAt: '24:00' }] }, 'Turno 1: o fechamento deve estar no formato HH:MM.'],
+        ['abre e fecha na mesma hora', { shifts: [{ weekday: 1, opensAt: '10:00', closesAt: '10:00' }] }, 'Turno 1: a abertura e o fechamento não podem ser iguais.'],
+    ])('recusa %s com 422', async (_label, body, mensagem) => {
         const admin = await createAdmin();
 
         const res = await request(app).put('/store-hours').set(auth(admin)).send(body);
 
         expect(res.status).toBe(422);
+        expect(res.body.errors).toEqual([{ campo: 'shifts', mensagem }]);
+        expect(await StoreShift.count()).toBe(0);
         expect(await AuditLog.count({ where: { action: AuditAction.STORE_HOURS_CHANGED } })).toBe(0);
+    });
+
+    it('o service tambem recusa turnos sobrepostos, sem gravar', async () => {
+        const admin = await createAdmin();
+
+        await expect(storeHoursService.saveShifts(twoAt(4).shifts as Shift[], admin.id))
+            .rejects.toThrow('Há turnos que se sobrepõem.');
+        expect(await StoreShift.count()).toBe(0);
     });
 
     it('recusa turnos sobrepostos, dizendo quais', async () => {

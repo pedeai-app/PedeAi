@@ -294,7 +294,7 @@ export const swaggerSpec = {
             StoreShift: {
                 type: "object",
                 required: ["weekday", "opensAt", "closesAt"],
-                description: "Um turno. O dia e o da abertura; closesAt antes (ou igual a) opensAt passa da meia-noite.",
+                description: "Um turno. O dia e o da abertura; closesAt antes de opensAt passa da meia-noite. Abertura e fechamento nao podem ser iguais.",
                 properties: {
                     weekday: { type: "integer", minimum: 0, maximum: 6, description: "0 = domingo ... 6 = sabado", example: 5 },
                     opensAt: { type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", example: "18:00" },
@@ -304,7 +304,7 @@ export const swaggerSpec = {
             StoreHours: {
                 type: "object",
                 properties: {
-                    timezone: { type: "string", example: "America/Sao_Paulo", description: "Fuso dos horarios dos turnos" },
+                    timeZone: { type: "string", example: "America/Sao_Paulo", description: "Fuso dos horarios dos turnos (o mesmo do dashboard)" },
                     configured: { type: "boolean", description: "Falso sem nenhum turno: a loja aceita pedido a qualquer hora" },
                     open: { type: "boolean" },
                     closesAt: { type: "string", format: "date-time", nullable: true, description: "Quando aberta: fim do turno (turnos colados contam como um)" },
@@ -1927,6 +1927,7 @@ export const swaggerSpec = {
                     "200": { description: "Horario salvo", content: { "application/json": { schema: { $ref: "#/components/schemas/StoreHours" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "409": { $ref: "#/components/responses/Conflict" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
