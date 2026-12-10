@@ -15,6 +15,7 @@ import { DeliveryAddress } from "./delivery/routingProvider";
 import { DeliveryType } from "../enum/DeliveryType";
 import { formatAddress } from "../utils/formatAddress";
 import addressService from "./addressService";
+import storeHoursService from "./storeHoursService";
 import { toCents } from "../utils/money";
 import { OrderStatusChange } from "../models/OrderStatusChange";
 import { CancellationReason } from "../enum/CancellationReason";
@@ -108,6 +109,9 @@ export interface OrderFilters {
 class OrderService {
 
     async checkout(customerId: number, input: CheckoutInput = {}) {
+        // Fora do horario nem olha o carrinho (issue #77).
+        await storeHoursService.ensureOpen();
+
         const invoiceCpf = input.invoiceCpf ?? null;
         const deliveryType = input.deliveryType ?? DeliveryType.DELIVERY;
         let address = deliveryType === DeliveryType.DELIVERY ? input.deliveryAddress : undefined;

@@ -61,6 +61,7 @@ export const swaggerSpec = {
         { name: "Operadores", description: "PIN e permissoes extras de quem trabalha na loja (ADMIN)" },
         { name: "Formas de pagamento", description: "Cadastro da gestao (MANAGE_REGISTRATIONS)" },
         { name: "Feriados", description: "Cadastro da gestao (MANAGE_REGISTRATIONS)" },
+        { name: "Horario de funcionamento", description: "Turnos da loja; fora deles o checkout recusa o pedido" },
         { name: "Tokens de API", description: "Tokens de API do proprio ADMIN (servidor MCP)" },
         { name: "Relatorios", description: "Indicadores do painel de gestao" },
         { name: "Auditoria", description: "Consulta de logs_auditoria (ADMIN)" },
@@ -288,6 +289,34 @@ export const swaggerSpec = {
                     origin: { type: "string", enum: ["API", "PDV"], example: "API" },
                     createdAt: { type: "string", format: "date-time" },
                     updatedAt: { type: "string", format: "date-time" },
+                },
+            },
+            StoreShift: {
+                type: "object",
+                required: ["weekday", "opensAt", "closesAt"],
+                description: "Um turno. O dia e o da abertura; closesAt antes de opensAt passa da meia-noite. Abertura e fechamento nao podem ser iguais.",
+                properties: {
+                    weekday: { type: "integer", minimum: 0, maximum: 6, description: "0 = domingo ... 6 = sabado", example: 5 },
+                    opensAt: { type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", example: "18:00" },
+                    closesAt: { type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$", example: "02:00" },
+                },
+            },
+            StoreHours: {
+                type: "object",
+                properties: {
+                    timeZone: { type: "string", example: "America/Sao_Paulo", description: "Fuso dos horarios dos turnos (o mesmo do dashboard)" },
+                    configured: { type: "boolean", description: "Falso sem nenhum turno: a loja aceita pedido a qualquer hora" },
+                    open: { type: "boolean" },
+                    closesAt: { type: "string", format: "date-time", nullable: true, description: "Quando aberta: fim do turno (turnos colados contam como um)" },
+                    nextOpeningAt: { type: "string", format: "date-time", nullable: true, description: "Quando fechada: proxima abertura" },
+                    shifts: { type: "array", items: { $ref: "#/components/schemas/StoreShift" } },
+                },
+            },
+            StoreClosed: {
+                type: "object",
+                properties: {
+                    message: { type: "string", example: "A loja está fechada agora. Abre amanhã às 10:00." },
+                    nextOpeningAt: { type: "string", format: "date-time" },
                 },
             },
             HolidayInput: {
@@ -1865,6 +1894,44 @@ export const swaggerSpec = {
                 },
             },
         },
+        "/store-hours": {
+            get: {
+                tags: ["Horario de funcionamento"],
+                summary: "Turnos da loja e se ela esta aberta agora",
+                description: "Publica: o carrinho consulta antes de deixar finalizar.",
+                security: [],
+                responses: {
+                    "200": { description: "Horario e situacao atual", content: { "application/json": { schema: { $ref: "#/components/schemas/StoreHours" } } } },
+                },
+            },
+            put: {
+                tags: ["Horario de funcionamento"],
+                summary: "Substitui a semana inteira de turnos",
+                description:
+                    "Grava STORE_HOURS_CHANGED no log (antes e depois), na mesma transacao. Lista vazia tira o horario " +
+                    "e a loja volta a aceitar pedido a qualquer hora. Turnos que se sobrepoem (inclusive de sabado para domingo) sao recusados.",
+                security: bearerAuth,
+                requestBody: {
+                    required: true,
+                    content: {
+                        "application/json": {
+                            schema: {
+                                type: "object",
+                                required: ["shifts"],
+                                properties: { shifts: { type: "array", maxItems: 21, items: { $ref: "#/components/schemas/StoreShift" } } },
+                            },
+                        },
+                    },
+                },
+                responses: {
+                    "200": { description: "Horario salvo", content: { "application/json": { schema: { $ref: "#/components/schemas/StoreHours" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "409": { $ref: "#/components/responses/Conflict" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
         "/orders/checkout": {
             post: {
                 tags: ["Pedidos"],
@@ -1919,6 +1986,7 @@ export const swaggerSpec = {
                     "400": { description: "Carrinho vazio, estoque insuficiente, abaixo do pedido minimo, fora da area ou entrega desligada", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "404": { description: "addressId inexistente ou de outra pessoa" },
+                    "409": { description: "Loja fechada (fora do horario de funcionamento)", content: { "application/json": { schema: { $ref: "#/components/schemas/StoreClosed" } } } },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                     "429": { description: "Muitas tentativas de fechar o pedido (20 a cada 15 min por cliente)" },
                 },
