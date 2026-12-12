@@ -1,5 +1,6 @@
 import { body, param } from "express-validator";
 import { MAX_ID } from "./deliveryValidator";
+import { MAX_STOCK } from "../utils/stockLimits";
 
 // Teto do INTEGER do Postgres (o mesmo do id). Array recusado antes da regra: o
 // isInt confere item a item e deixaria [1, 2] chegar ao banco.
@@ -32,7 +33,10 @@ export const createProductValidator = [
 
     body("stock")
         .optional()
-        .isInt({ min: 0 }).withMessage("O estoque deve ser um número inteiro maior ou igual a zero."),
+        .not().isArray().withMessage("O estoque deve ser um único número.").bail()
+        .isInt({ min: 0, max: MAX_STOCK }).withMessage(`O estoque deve ser um número inteiro de 0 a ${MAX_STOCK}.`)
+        // Numero de verdade: o service soma e subtrai, e "5" - 3 nao e o que parece.
+        .toInt(),
 
     minStock(),
 
@@ -67,7 +71,10 @@ export const updateProductValidator = [
 
     body("stock")
         .optional()
-        .isInt({ min: 0 }).withMessage("O estoque deve ser um número inteiro maior ou igual a zero."),
+        .not().isArray().withMessage("O estoque deve ser um único número.").bail()
+        .isInt({ min: 0, max: MAX_STOCK }).withMessage(`O estoque deve ser um número inteiro de 0 a ${MAX_STOCK}.`)
+        // Numero de verdade: o service soma e subtrai, e "5" - 3 nao e o que parece.
+        .toInt(),
 
     minStock(),
 

@@ -1,16 +1,24 @@
-import { ForeignKeyConstraintError, Op, WhereOptions } from 'sequelize';
+import { ForeignKeyConstraintError, Op, Transaction, WhereOptions } from 'sequelize';
+import { sequelize } from '../config/database';
 import { Product } from '../models/Product';
 import { Category } from '../models/Category';
 import { PaginationParams } from '../utils/pagination';
 import { AVAILABLE_FILTER } from './productAvailability';
 import productImageService from './productImageService';
 import { OrderItem } from '../models/OrderItem';
+import { StockMovement } from '../models/StockMovement';
+import { StockMovementType } from '../enum/StockMovementType';
+import stockMovementService from './stockMovementService';
 
-const ALLOWED_FIELDS = ["name", "description", "price", "stock", "minStock", "imageUrl", "active", "categoryId"] as const;
+// O estoque fica de fora: so muda pelo stockMovementService, com a movimentacao.
+const ALLOWED_FIELDS = ["name", "description", "price", "minStock", "imageUrl", "active", "categoryId"] as const;
+
+// Motivo do ajuste quando o estoque e trocado pelo formulario do produto.
+export const PRODUCT_FORM_ADJUSTMENT_REASON = "Alterado no cadastro do produto.";
 
 export class ProductInUseError extends Error {
     constructor() {
-        super("Este produto já aparece em pedidos e não pode ser excluído. Desative-o para tirá-lo da loja.");
+        super("Este produto já tem pedidos ou movimentações de estoque e não pode ser excluído. Desative-o para tirá-lo da loja.");
     }
 }
 
@@ -35,9 +43,22 @@ class ProductService {
         imageUrl?: string;
         active?: boolean;
         categoryId?: number;
-    }) {
-        return await Product.create(productData, {
-            fields: [...ALLOWED_FIELDS],
+    }, actorId: number) {
+        // Nasce com zero e recebe o estoque informado como saldo inicial, para o
+        // extrato comecar junto com o produto.
+        return sequelize.transaction(async (transaction) => {
+            const product = await Product.create(
+                { ...productData, stock: 0 },
+                { fields: [...ALLOWED_FIELDS, "stock"], transaction },
+            );
+            if (productData.stock > 0) {
+                await stockMovementService.apply(
+                    product,
+                    { type: StockMovementType.INITIAL_BALANCE, quantity: productData.stock, createdBy: actorId },
+                    transaction,
+                );
+            }
+            return product;
         });
     }
     async listProducts({ limit, offset }: PaginationParams, filters: ProductFilters = {}) {
@@ -97,25 +118,47 @@ class ProductService {
             imageUrl?: string;
             active?: boolean;
             categoryId?: number;
-        }) {
-        const product = await Product.findByPk(id);
-        if (!product) {
-            throw new Error("Produto não encontrado."); 
-        }
+        }, actorId: number) {
+        let oldUrls: (string | null | undefined)[] = [];
+        let photoChanged = false;
 
-        // URL da foto trocada a mao: a miniatura era da foto anterior e mostraria a
-        // imagem errada nas listas. Sai junto, e os arquivos antigos saem do bucket.
-        const photoChanged = productData.imageUrl !== undefined && productData.imageUrl !== product.imageUrl;
-        const oldUrls = [product.imageUrl, product.thumbnailUrl];
+        const updated = await sequelize.transaction(async (transaction) => {
+            const product = await Product.findByPk(id, { transaction, lock: Transaction.LOCK.UPDATE });
+            if (!product) {
+                throw new Error("Produto não encontrado.");
+            }
 
-        const atualizado = await product.update(
-            photoChanged ? { ...productData, thumbnailUrl: null } : productData,
-            { fields: photoChanged ? [...ALLOWED_FIELDS, "thumbnailUrl"] : [...ALLOWED_FIELDS] },
-        );
+            // URL da foto trocada a mao: a miniatura era da foto anterior e mostraria a
+            // imagem errada nas listas. Sai junto, e os arquivos antigos saem do bucket.
+            photoChanged = productData.imageUrl !== undefined && productData.imageUrl !== product.imageUrl;
+            oldUrls = [product.imageUrl, product.thumbnailUrl];
+
+            // Estoque diferente no formulario vira ajuste manual, com a diferenca.
+            const difference = productData.stock !== undefined ? productData.stock - product.stock : 0;
+            if (difference !== 0) {
+                await stockMovementService.apply(
+                    product,
+                    {
+                        type: StockMovementType.MANUAL_ADJUSTMENT,
+                        quantity: difference,
+                        reason: PRODUCT_FORM_ADJUSTMENT_REASON,
+                        createdBy: actorId,
+                    },
+                    transaction,
+                );
+            }
+
+            return product.update(
+                photoChanged ? { ...productData, thumbnailUrl: null } : productData,
+                { fields: photoChanged ? [...ALLOWED_FIELDS, "thumbnailUrl"] : [...ALLOWED_FIELDS], transaction },
+            );
+        });
+
+        // Fora da transacao: o bucket nao desfaz se o banco desfizer.
         if (photoChanged) {
             await productImageService.deleteFiles(oldUrls);
         }
-        return atualizado;
+        return updated;
     }
 
     async deleteProduct(id: number) {
@@ -123,8 +166,10 @@ class ProductService {
         if (!product) {
             throw new Error("Produto não encontrado.");
         }
-        // Nada e apagado do historico. A FK (RESTRICT) garante o mesmo no banco.
-        if (await OrderItem.count({ where: { productId: id } })) {
+        // Nada e apagado do historico. As FKs (RESTRICT) garantem o mesmo no banco.
+        const inUse = await OrderItem.count({ where: { productId: id } })
+            || await StockMovement.count({ where: { productId: id } });
+        if (inUse) {
             throw new ProductInUseError();
         }
         const oldUrls = [product.imageUrl, product.thumbnailUrl];

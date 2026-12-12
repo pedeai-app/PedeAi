@@ -1,6 +1,10 @@
 import { Transaction } from "sequelize";
 import { sequelize } from "../config/database";
 import { Product } from "../models/Product";
+import { StockMovement } from "../models/StockMovement";
+import { Origin } from "../enum/Origin";
+import { StockMovementType } from "../enum/StockMovementType";
+import stockMovementService from "./stockMovementService";
 import { Category } from "../models/Category";
 import { CsvReading, PdvLine } from "../import/pdvCsv";
 import { IGNORED_CATEGORIES, CategoryTarget, CATEGORY_MAP } from "../import/categories";
@@ -198,8 +202,12 @@ class ProductImportService {
         report: ImportReport,
         transaction: Transaction,
     ): Promise<void> {
+        // Travados: o estoque de cada um muda junto com a movimentacao, e um pedido
+        // fechando no meio da importacao nao pode calcular sobre o saldo velho.
         const existentes = await Product.findAll({
             where: { pdvCode: products.map((p) => p.pdvCode) },
+            order: [["id", "ASC"]],
+            lock: Transaction.LOCK.UPDATE,
             transaction,
         });
         const byCode = new Map(existentes.map((p) => [p.pdvCode as string, p]));
@@ -233,16 +241,36 @@ class ProductImportService {
                 continue;
             }
 
-            await current.update(
-                { price: product.price, stock: product.stock },
-                { fields: ['price', 'stock'], transaction },
-            );
+            // O PDV manda no numero do estoque; a diferenca fica no extrato.
+            if (current.stock !== product.stock) {
+                await stockMovementService.apply(
+                    current,
+                    { type: StockMovementType.PDV_IMPORT, quantity: product.stock - current.stock },
+                    transaction,
+                );
+            }
+            await current.update({ price: product.price }, { fields: ['price'], transaction });
             report.updated += 1;
         }
 
         if (novos.length > 0) {
-            await Product.bulkCreate(novos, { transaction });
+            const created = await Product.bulkCreate(novos, { transaction });
             report.created = novos.length;
+
+            // Produto novo ja nasce com o estoque do PDV: o saldo inicial do extrato.
+            const initialBalances = created.filter((p) => p.stock > 0).map((p) => ({
+                productId: p.id,
+                type: StockMovementType.INITIAL_BALANCE,
+                quantity: p.stock,
+                balanceAfter: p.stock,
+                origin: Origin.API,
+            }));
+            if (initialBalances.length > 0) {
+                await StockMovement.bulkCreate(initialBalances, {
+                    fields: ['id', 'productId', 'type', 'quantity', 'balanceAfter', 'origin'],
+                    transaction,
+                });
+            }
         }
     }
 }

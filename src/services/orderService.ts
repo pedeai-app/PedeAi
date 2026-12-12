@@ -1,4 +1,6 @@
 import { Order as OrderOption, Transaction, WhereOptions } from "sequelize";
+import stockMovementService from "./stockMovementService";
+import { StockMovementType } from "../enum/StockMovementType";
 import { sequelize } from "../config/database";
 import { Cart } from "../models/Cart";
 import { CartItem } from "../models/CartItem";
@@ -146,7 +148,10 @@ class OrderService {
                 throw new Error("Carrinho não encontrado");
             }
 
-            const items = cart.get('items') as CartItem[];
+            // Em ordem de produto: todo lugar que trava varios produtos (checkout,
+            // cancelamento, importacao do PDV) trava na mesma ordem, senao duas
+            // transacoes cruzadas esperam uma pela outra (deadlock).
+            const items = [...((cart.get('items') as CartItem[]) ?? [])].sort((a, b) => a.productId - b.productId);
 
             if (!items || items.length === 0) {
                 throw new Error("Carrinho vazio");
@@ -255,9 +260,13 @@ class OrderService {
                 { transaction }
             );
 
-            // Baixa de estoque
+            // Baixa de estoque, com a movimentacao de cada produto.
             for (const { product, quantity } of stockUpdates) {
-                await product.decrement("estoque", { by: quantity, transaction });
+                await stockMovementService.apply(
+                    product,
+                    { type: StockMovementType.ORDER_PLACED, quantity: -quantity, orderId: order.id, createdBy: customerId },
+                    transaction,
+                );
             }
 
             await CartItem.destroy({
@@ -445,7 +454,7 @@ class OrderService {
             }
 
             if (to === OrderStatus.CANCELLED) {
-                await this.restock(order.id, transaction);
+                await this.restock(order.id, actorId, transaction);
             }
 
             order.status = to;
@@ -476,7 +485,9 @@ class OrderService {
         return AuditAction.ORDER_STATUS_CHANGED;
     }
 
-    private async restock(orderId: number, transaction: Transaction) {
+    // Devolve ao estoque o que o pedido baixou, com a movimentacao de cada produto.
+    // Trava em ordem de id, a mesma em qualquer cancelamento.
+    private async restock(orderId: number, actorId: number, transaction: Transaction) {
         const items = await OrderItem.findAll({
             where: { orderId },
             order: [["productId", "ASC"]],
@@ -484,11 +495,15 @@ class OrderService {
         });
 
         for (const item of items) {
-            await Product.increment("stock", {
-                by: item.quantity,
-                where: { id: item.productId },
+            const product = await Product.findByPk(item.productId, { transaction, lock: Transaction.LOCK.UPDATE });
+            if (!product) {
+                continue;
+            }
+            await stockMovementService.apply(
+                product,
+                { type: StockMovementType.ORDER_CANCELLED, quantity: item.quantity, orderId, createdBy: actorId },
                 transaction,
-            });
+            );
         }
     }
 

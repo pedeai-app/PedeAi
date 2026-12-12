@@ -55,7 +55,7 @@ function getProductFilters(query: Request["query"]): ProductFilters {
 class ProductController {
     async createProduct(req: Request, res: Response) {
         try {
-            const productData = await productService.createProduct(req.body);
+            const productData = await productService.createProduct(req.body, req.user!.id);
 
             return res.status(201).json(productData);
         } catch (error: any) {
@@ -86,7 +86,7 @@ class ProductController {
         try {
             const { id } = req.params;
 
-            const productData = await productService.updateProduct(Number(id), req.body);
+            const productData = await productService.updateProduct(Number(id), req.body, req.user!.id);
 
             return res.status(200).json(productData);
         } catch (error: any) {
