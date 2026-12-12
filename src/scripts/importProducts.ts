@@ -48,9 +48,10 @@ async function main() {
     console.log(`
 Linhas lidas           ${r.linesRead}
 Produtos criados       ${r.created}   (inativos por regra de categoria: ${r.createdInactive})
-Produtos atualizados   ${r.updated}   (so preco e estoque)
+Produtos atualizados   ${r.updated}   (so preco, estoque e custo inicial)
 Sem alteracao          ${r.unchanged}
 Esgotados              ${r.outOfStock}
+Custo inicial do PDV   ${r.initialCosts}   (so em produto ainda sem custo medio)
 Descartadas            ${r.discarded.length}
 Categorias criadas     ${r.createdCategories.length ? r.createdCategories.join(", ") : "nenhuma"}`);
 

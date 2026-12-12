@@ -65,6 +65,7 @@ export const swaggerSpec = {
         { name: "Feriados", description: "Cadastro da gestao (MANAGE_REGISTRATIONS)" },
         { name: "Horario de funcionamento", description: "Turnos da loja; fora deles o checkout recusa o pedido" },
         { name: "Tokens de API", description: "Tokens de API do proprio ADMIN (servidor MCP)" },
+        { name: "Compras", description: "Compras de mercadoria e custo medio ponderado (REGISTER_PURCHASE)" },
         { name: "Movimentacoes de estoque", description: "Extrato do estoque e ajuste compensatorio (MANAGE_REGISTRATIONS)" },
         { name: "Relatorios", description: "Indicadores do painel de gestao" },
         { name: "Auditoria", description: "Consulta de logs_auditoria (ADMIN)" },
@@ -325,6 +326,7 @@ export const swaggerSpec = {
                     quantity: { type: "integer", description: "Com sinal: entrada positiva, saida negativa", example: -2 },
                     balanceAfter: { type: "integer", description: "Estoque do produto depois desta movimentacao", example: 10 },
                     orderId: { type: "integer", nullable: true },
+                    purchaseId: { type: "string", format: "uuid", nullable: true, description: "Na entrada PURCHASE" },
                     reason: { type: "string", nullable: true, example: "Duas garrafas quebradas." },
                     createdBy: { type: "integer", nullable: true, description: "Nulo na importacao do PDV e no saldo inicial do extrato" },
                     origin: { type: "string", enum: ["API", "PDV"] },
@@ -340,6 +342,62 @@ export const swaggerSpec = {
                         description: "So na listagem",
                         properties: { id: { type: "integer" }, name: { type: "string" } },
                     },
+                },
+            },
+            PurchaseItemInput: {
+                type: "object",
+                required: ["productId", "quantity", "unitCost"],
+                properties: {
+                    productId: { type: "integer", minimum: 1, example: 12 },
+                    quantity: { type: "integer", minimum: 1, maximum: 1000000, example: 24 },
+                    unitCost: { type: "number", minimum: 0, maximum: 99999999.99, description: "Ate 2 casas decimais", example: 4.73 },
+                },
+            },
+            PurchaseInput: {
+                type: "object",
+                required: ["items"],
+                properties: {
+                    id: { type: "string", format: "uuid", description: "Opcional: o id gerado na origem. Se ja estiver gravado, devolve a compra existente (200) sem lancar de novo." },
+                    supplier: { type: "string", maxLength: 150, nullable: true, example: "Distribuidora Sul" },
+                    invoiceNumber: { type: "string", maxLength: 60, nullable: true, example: "000123" },
+                    note: { type: "string", maxLength: 500, nullable: true },
+                    purchasedAt: { type: "string", format: "date", description: "AAAA-MM-DD, nao futura; sem ela, hoje no fuso da loja", example: "2026-12-12" },
+                    items: {
+                        type: "array",
+                        minItems: 1,
+                        maxItems: 100,
+                        description: "Um item por produto (repetido e recusado)",
+                        items: { $ref: "#/components/schemas/PurchaseItemInput" },
+                    },
+                },
+            },
+            PurchaseItem: {
+                type: "object",
+                properties: {
+                    id: { type: "string", format: "uuid" },
+                    purchaseId: { type: "string", format: "uuid" },
+                    productId: { type: "integer" },
+                    quantity: { type: "integer" },
+                    unitCost: { type: "string", description: "Decimal em string", example: "4.73" },
+                    previousAverageCost: { type: "string", nullable: true, description: "Custo medio do produto antes da compra" },
+                    newAverageCost: { type: "string", description: "Custo medio ponderado depois da compra" },
+                    product: { type: "object", properties: { id: { type: "integer" }, name: { type: "string" } } },
+                },
+            },
+            Purchase: {
+                type: "object",
+                properties: {
+                    id: { type: "string", format: "uuid" },
+                    supplier: { type: "string", nullable: true },
+                    invoiceNumber: { type: "string", nullable: true },
+                    note: { type: "string", nullable: true },
+                    purchasedAt: { type: "string", format: "date" },
+                    totalAmount: { type: "string", description: "Soma dos itens, decimal em string", example: "113.52" },
+                    createdBy: { type: "integer", nullable: true },
+                    origin: { type: "string", enum: ["API", "PDV"] },
+                    createdAt: { type: "string", format: "date-time" },
+                    author: { type: "object", nullable: true, properties: { id: { type: "integer" }, name: { type: "string" } } },
+                    items: { type: "array", description: "No detalhe e no lancamento; a listagem nao traz", items: { $ref: "#/components/schemas/PurchaseItem" } },
                 },
             },
             StockAdjustmentInput: {
@@ -2176,6 +2234,63 @@ export const swaggerSpec = {
                 },
             },
         },
+        "/purchases": {
+            get: {
+                tags: ["Compras"],
+                summary: "Lista compras (paginado)",
+                security: bearerOrApiToken,
+                description: "Do dia de compra mais novo para o mais antigo. `from` e `to` filtram o dia da compra, os dois inclusive. Exige REGISTER_PURCHASE.",
+                parameters: [
+                    { $ref: "#/components/parameters/PageParam" },
+                    { $ref: "#/components/parameters/LimitParam" },
+                    { name: "productId", in: "query", required: false, description: "So compras com este produto", schema: { type: "integer", minimum: 1 } },
+                    { name: "from", in: "query", required: false, schema: { type: "string", format: "date" } },
+                    { name: "to", in: "query", required: false, schema: { type: "string", format: "date" } },
+                ],
+                responses: {
+                    "200": { description: "Lista paginada", content: { "application/json": { schema: paginatedResponse("#/components/schemas/Purchase") } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Sem REGISTER_PURCHASE" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { $ref: "#/components/responses/TooManyRequests" },
+                },
+            },
+            post: {
+                tags: ["Compras"],
+                summary: "Lanca uma compra",
+                security: [{ bearerAuth: [] }],
+                description:
+                    "Numa transacao, para cada item: soma o estoque (movimentacao PURCHASE) e recalcula o custo medio ponderado " +
+                    "((estoque x custo medio + quantidade x custo) / (estoque + quantidade); com estoque <= 0 ou sem custo, vale o custo da compra). " +
+                    "Exige REGISTER_PURCHASE.",
+                requestBody: { required: true, content: { "application/json": { schema: { $ref: "#/components/schemas/PurchaseInput" } } } },
+                responses: {
+                    "201": { description: "Compra lancada, com os itens", content: { "application/json": { schema: { $ref: "#/components/schemas/Purchase" } } } },
+                    "200": { description: "O id ja estava gravado: a compra existente", content: { "application/json": { schema: { $ref: "#/components/schemas/Purchase" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Sem REGISTER_PURCHASE" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "409": { description: "A entrada levaria o estoque de um produto acima de 1.000.000" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { $ref: "#/components/responses/TooManyRequests" },
+                },
+            },
+        },
+        "/purchases/{id}": {
+            get: {
+                tags: ["Compras"],
+                summary: "Detalhe da compra, com os itens",
+                security: bearerOrApiToken,
+                parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", format: "uuid" } }],
+                responses: {
+                    "200": { description: "Compra", content: { "application/json": { schema: { $ref: "#/components/schemas/Purchase" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Sem REGISTER_PURCHASE" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
         "/stock-movements": {
             get: {
                 tags: ["Movimentacoes de estoque"],
@@ -2223,7 +2338,7 @@ export const swaggerSpec = {
                     "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
                     "404": { $ref: "#/components/responses/NotFound" },
                     "409": {
-                        description: "O estoque ficaria negativo",
+                        description: "O estoque ficaria negativo, ou uma entrada o levaria acima de 1.000.000",
                         content: { "application/json": { schema: { type: "object", properties: { message: { type: "string" } } } } },
                     },
                     "422": { $ref: "#/components/responses/ValidationFailed" },

@@ -19,6 +19,8 @@ export interface PdvLine {
     name: string;
     category: string;
     salePrice: string;
+    // Custo de compra no PDV. So vira o custo medio inicial; nunca sai na API publica.
+    costPrice: string;
     stock: string;
 }
 
@@ -40,6 +42,7 @@ const COLUMNS = {
     name: 'NOME',
     category: 'CATEGORIA',
     salePrice: 'VALOR DE VENDA',
+    costPrice: 'VALOR DE CUSTO',
     stock: 'ESTOQUE',
 } as const;
 
@@ -82,6 +85,7 @@ export function readPdvCsv(content: Buffer): CsvReading {
             name: fields[index.name].trim(),
             category: fields[index.category].trim(),
             salePrice: fields[index.salePrice].trim(),
+            costPrice: fields[index.costPrice].trim(),
             stock: fields[index.stock].trim(),
         });
     });

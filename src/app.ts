@@ -22,6 +22,7 @@ import reportRoutes from './routes/reportRoutes';
 import auditLogRoutes from './routes/auditLogRoutes';
 import storeHoursRoutes from './routes/storeHoursRoutes';
 import stockMovementRoutes from './routes/stockMovementRoutes';
+import purchaseRoutes from './routes/purchaseRoutes';
 import { notFoundHandler, errorHandler } from "./middlewares/errorHandler";
 
 const app = express();
@@ -72,6 +73,7 @@ app.use('/reports', reportRoutes);
 app.use('/audit-logs', auditLogRoutes);
 app.use('/store-hours', storeHoursRoutes);
 app.use('/stock-movements', stockMovementRoutes);
+app.use('/purchases', purchaseRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
