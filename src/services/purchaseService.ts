@@ -7,6 +7,7 @@ import { PurchaseItem } from "../models/PurchaseItem";
 import { Origin } from "../enum/Origin";
 import { StockMovementType } from "../enum/StockMovementType";
 import { PaginationParams } from "../utils/pagination";
+import { roundToTwoDecimals } from "../utils/roundDecimal";
 import { MAX_STOCK } from "../utils/stockLimits";
 import { todayInStore } from "../utils/storeTime";
 import { RegistrationError } from "./registrationError";
@@ -36,8 +37,6 @@ export interface PurchaseFilters {
 
 const NOT_FOUND = "Compra não encontrada.";
 
-const toCents = (value: number) => Math.round(value * 100) / 100;
-
 /**
  * Custo medio ponderado (ADR-0002 §2.5). Com estoque zerado (ou negativo, legado)
  * ou sem custo anterior, vale o custo da compra: a media com um saldo que nao
@@ -50,9 +49,9 @@ export function weightedAverageCost(
     unitCost: number,
 ): number {
     if (stockBefore <= 0 || averageBefore === null) {
-        return toCents(unitCost);
+        return roundToTwoDecimals(unitCost);
     }
-    return toCents((stockBefore * averageBefore + quantity * unitCost) / (stockBefore + quantity));
+    return roundToTwoDecimals((stockBefore * averageBefore + quantity * unitCost) / (stockBefore + quantity));
 }
 
 class PurchaseService {
@@ -72,7 +71,7 @@ class PurchaseService {
                     }
                 }
 
-                const totalAmount = toCents(
+                const totalAmount = roundToTwoDecimals(
                     input.items.reduce((sum, item) => sum + item.quantity * item.unitCost, 0),
                 );
 

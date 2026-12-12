@@ -1,5 +1,6 @@
 import { body, param, query } from "express-validator";
-import { MAX_STOCK, MAX_UNIT_COST } from "../utils/stockLimits";
+import { roundToTwoDecimals } from "../utils/roundDecimal";
+import { MAX_PURCHASE_TOTAL, MAX_STOCK, MAX_UNIT_COST } from "../utils/stockLimits";
 import { isCalendarDate, todayInStore } from "../utils/storeTime";
 import { dateRangeRules } from "./dateRangeValidator";
 import { MAX_ID } from "./deliveryValidator";
@@ -18,7 +19,11 @@ const optionalText = (name: string, label: string, max: number) =>
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === "object" && value !== null && !Array.isArray(value);
 
-const hasAtMostCents = (value: number) => Math.abs(Math.round(value * 100) - value * 100) < 1e-6;
+// Sem tolerancia: 1.000000009 vira "1.00" na coluna, e o total calculado com ele
+// ficaria um centavo diferente da soma dos itens gravados.
+const hasAtMostCents = (value: number) => Number(value.toFixed(2)) === value;
+
+const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
 // Um problema por item, com o numero dele. Numa cadeia so: as regras de um item e a
 // de produto repetido precisam ver a lista inteira ja validada (as cadeias do
@@ -26,6 +31,7 @@ const hasAtMostCents = (value: number) => Math.abs(Math.round(value * 100) - val
 function itemProblems(items: unknown[]): string[] {
     const problems: string[] = [];
     const seen = new Set<number>();
+    let total = 0;
 
     items.forEach((item, index) => {
         const label = `Item ${index + 1}`;
@@ -51,8 +57,15 @@ function itemProblems(items: unknown[]): string[] {
             problems.push(`${label}: o custo unitário deve ser um número de 0 a ${MAX_UNIT_COST}.`);
         } else if (!hasAtMostCents(unitCost)) {
             problems.push(`${label}: o custo unitário pode ter no máximo 2 casas decimais.`);
+        } else if (typeof quantity === "number" && Number.isFinite(quantity)) {
+            total += quantity * unitCost;
         }
     });
+
+    // So com os itens validos: senao a mensagem somaria lixo.
+    if (problems.length === 0 && roundToTwoDecimals(total) > MAX_PURCHASE_TOTAL) {
+        problems.push(`O total da compra passaria de ${brl.format(MAX_PURCHASE_TOTAL)}; divida em mais de uma compra.`);
+    }
 
     return problems;
 }
@@ -66,8 +79,7 @@ export const createPurchaseValidator = [
     single(body("purchasedAt").optional(), "A data da compra deve ser um único texto.")
         .isString().withMessage("A data da compra deve estar no formato AAAA-MM-DD.").bail()
         .custom(isCalendarDate).withMessage("A data da compra deve ser uma data válida no formato AAAA-MM-DD.").bail()
-        .custom((value: string) => value <= todayInStore()).withMessage("A data da compra não pode ser no futuro.").bail()
-        .custom((value: string) => value >= "2000-01-01").withMessage("A data da compra deve ser a partir de 2000."),
+        .custom((value: string) => value <= todayInStore()).withMessage("A data da compra não pode ser no futuro."),
 
     body("items")
         .isArray({ min: 1, max: MAX_PURCHASE_ITEMS })

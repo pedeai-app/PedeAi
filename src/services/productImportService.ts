@@ -6,6 +6,7 @@ import { Origin } from "../enum/Origin";
 import { StockMovementType } from "../enum/StockMovementType";
 import stockMovementService from "./stockMovementService";
 import { MAX_UNIT_COST } from "../utils/stockLimits";
+import { roundToTwoDecimals } from "../utils/roundDecimal";
 import { Category } from "../models/Category";
 import { CsvReading, PdvLine } from "../import/pdvCsv";
 import { IGNORED_CATEGORIES, CategoryTarget, CATEGORY_MAP } from "../import/categories";
@@ -164,9 +165,11 @@ class ProductImportService {
             }
 
             // Custo ruim nao descarta a linha: o produto entra sem custo medio.
+            // Arredonda antes de testar: 0,004 vira 0,00, que e "sem custo", nao custo zero.
             const rawCost = brNumber(line.costPrice);
-            const cost = rawCost !== null && rawCost > 0 && rawCost <= MAX_UNIT_COST
-                ? Math.round(rawCost * 100) / 100
+            const roundedCost = rawCost === null ? null : roundToTwoDecimals(rawCost);
+            const cost = roundedCost !== null && roundedCost > 0 && roundedCost <= MAX_UNIT_COST
+                ? roundedCost
                 : null;
 
             vistos.add(line.code);

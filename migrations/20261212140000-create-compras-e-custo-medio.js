@@ -33,7 +33,8 @@ module.exports = {
             origem: { type: Sequelize.ENUM('API', 'PDV'), allowNull: false },
             criadoEm: { type: Sequelize.DATE, allowNull: false },
         });
-        await queryInterface.addIndex('compras', ['criadoEm'], { name: 'compras_data' });
+        // A listagem filtra pelo dia da compra e ordena por ele, desempatando pelo lancamento.
+        await queryInterface.addIndex('compras', ['dataCompra', 'criadoEm'], { name: 'compras_data' });
         await queryInterface.sequelize.query(
             'ALTER TABLE compras ADD CONSTRAINT compras_valor_total_nao_negativo CHECK ("valorTotal" >= 0);',
         );

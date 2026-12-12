@@ -61,7 +61,10 @@ class StockMovementService {
         if (balanceAfter < 0) {
             throw new StockMovementError(
                 "CONFLICT",
-                `O estoque de "${product.name}" ficaria negativo: tem ${product.stock}, a saída é de ${-input.quantity}.`,
+                input.quantity < 0
+                    ? `O estoque de "${product.name}" ficaria negativo: tem ${product.stock}, a saída é de ${-input.quantity}.`
+                    // Saldo legado negativo: nem a entrada o deixa em zero.
+                    : `O estoque de "${product.name}" está negativo (${product.stock}) e continuaria negativo com a entrada de ${input.quantity}; ajuste o estoque antes.`,
             );
         }
         // Barreira da coluna: sem ela o Postgres recusaria com erro 500.

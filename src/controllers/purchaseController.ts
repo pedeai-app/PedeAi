@@ -1,11 +1,16 @@
 import { Request, Response } from "express";
 import purchaseService, { PurchaseFilters } from "../services/purchaseService";
 import { REGISTRATION_ERROR_STATUS, RegistrationError } from "../services/registrationError";
+import { StockMovementError } from "../services/stockMovementService";
 import { buildPaginatedResult, getPaginationParams } from "../utils/pagination";
 
 function respondError(res: Response, error: unknown) {
     if (error instanceof RegistrationError) {
         return res.status(REGISTRATION_ERROR_STATUS[error.reason]).json({ message: error.message });
+    }
+    // Produto com estoque negativo (legado) que a entrada nao cobre.
+    if (error instanceof StockMovementError) {
+        return res.status(error.code === "NOT_FOUND" ? 404 : 409).json({ message: error.message });
     }
     throw error;
 }

@@ -44,6 +44,11 @@ describe('Custo medio ponderado (regra pura)', () => {
         expect(weightedAverageCost(-3, 4, 20, 5)).toBe(5);
         expect(weightedAverageCost(10, null, 20, 5)).toBe(5);
     });
+
+    it('meio centavo arredonda para cima, pelo decimal e nao pelo binario', () => {
+        // (1 x 1,00 + 1 x 1,01) / 2 = 1,005, que em ponto flutuante e 1,00499...
+        expect(weightedAverageCost(1, 1, 1, 1.01)).toBe(1.01);
+    });
 });
 
 describe('Compras (com banco)', () => {
@@ -167,6 +172,66 @@ describe('Compras (com banco)', () => {
         ]);
     });
 
+    it('o mesmo id em duas requisicoes simultaneas lanca uma vez so', async () => {
+        const admin = await createAdmin();
+        const product = await createProduct({ stock: 0 });
+        const body = { id: randomUUID(), items: [{ productId: product.id, quantity: 4, unitCost: 2 }] };
+
+        const results = await Promise.all([purchase(admin, body), purchase(admin, body)]);
+
+        expect(results.map((r) => r.status).sort()).toEqual([200, 201]);
+        expect(results[0].body.id).toBe(body.id);
+        expect(results[1].body.id).toBe(body.id);
+        await product.reload();
+        expect(product.stock).toBe(4);
+        expect(await Purchase.count()).toBe(1);
+    });
+
+    it('compras simultaneas no mesmo produto se enfileiram no estoque e no custo', async () => {
+        const admin = await createAdmin();
+        const product = await createProduct({ stock: 0 });
+
+        const results = await Promise.all([
+            purchase(admin, { items: [{ productId: product.id, quantity: 10, unitCost: 4 }] }),
+            purchase(admin, { items: [{ productId: product.id, quantity: 10, unitCost: 6 }] }),
+        ]);
+
+        expect(results.map((r) => r.status)).toEqual([201, 201]);
+        await product.reload();
+        expect(product.stock).toBe(20);
+        // Qualquer ordem da (10 x a + 10 x b) / 20.
+        expect(await costOf(product.id)).toBe('5.00');
+        const balances = (await StockMovement.findAll({ where: { productId: product.id } })).map((m) => m.balanceAfter);
+        expect(balances.sort((a, b) => a - b)).toEqual([10, 20]);
+    });
+
+    it('produto com estoque negativo que a entrada nao cobre: 409, nao 500', async () => {
+        const admin = await createAdmin();
+        const product = await createProduct({ name: 'Gelo', stock: 0 });
+        await Product.update({ stock: -5 }, { where: { id: product.id } });
+
+        const res = await purchase(admin, { items: [{ productId: product.id, quantity: 2, unitCost: 1 }] });
+
+        expect(res.status).toBe(409);
+        expect(res.body.message).toBe(
+            'O estoque de "Gelo" está negativo (-5) e continuaria negativo com a entrada de 2; ajuste o estoque antes.',
+        );
+        expect(await Purchase.count()).toBe(0);
+    });
+
+    it('recusa total acima da coluna e custo com sobra de casas decimais', async () => {
+        const admin = await createAdmin();
+        const product = await createProduct();
+
+        const overTotal = await purchase(admin, { items: [{ productId: product.id, quantity: 101, unitCost: 99_999_999.99 }] });
+        expect(overTotal.status).toBe(422);
+        expect(messages(overTotal)[0]).toMatch(/^O total da compra passaria de R\$\s9\.999\.999\.999,99; divida em mais de uma compra\.$/);
+
+        const hiddenDecimals = await purchase(admin, { items: [{ productId: product.id, quantity: 1, unitCost: 1.000000009 }] });
+        expect(messages(hiddenDecimals)).toEqual(['Item 1: o custo unitário pode ter no máximo 2 casas decimais.']);
+        expect(await Purchase.count()).toBe(0);
+    });
+
     it('valida a lista vazia, a data futura e os textos longos', async () => {
         const admin = await createAdmin();
 
@@ -226,6 +291,15 @@ describe('Compras (com banco)', () => {
         expect(period.body.data.map((p: { supplier: string }) => p.supplier)).toEqual(['B', 'C']);
     });
 
+    it('filtro invalido na listagem e 422', async () => {
+        const admin = await createAdmin();
+
+        const res = await request(app).get('/purchases?productId=abc&from=2026-13-01').set(auth(admin));
+
+        expect(res.status).toBe(422);
+        expect(res.body.errors.map((e: { campo: string }) => e.campo).sort()).toEqual(['from', 'productId']);
+    });
+
     it('detalhe com os itens; id invalido e 422, inexistente e 404', async () => {
         const admin = await createAdmin();
         const product = await createProduct();
@@ -264,6 +338,13 @@ describe('Custo inicial da importacao do PDV (com banco)', () => {
         const ice = await Product.scope('withCost').findOne({ where: { pdvCode: '60' } });
         expect(beer!.averageCost).toBe('5.37');
         expect(ice!.averageCost).toBeNull();
+    });
+
+    it('custo abaixo de meio centavo fica sem custo, nao com custo zero', async () => {
+        const r = await importCsv('80;CERVEJA LATA 350ML;SEM GTIN;CERVEJA;80;0,004;5,00;100,00;00;Não;Não');
+
+        expect(r.initialCosts).toBe(0);
+        expect((await Product.scope('withCost').findOne({ where: { pdvCode: '80' } }))!.averageCost).toBeNull();
     });
 
     it('so preenche quem ainda nao tem custo: o custo das compras nao e sobrescrito', async () => {
