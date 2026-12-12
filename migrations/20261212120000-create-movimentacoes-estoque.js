@@ -57,7 +57,7 @@ module.exports = {
               ADD CONSTRAINT movimentacoes_estoque_quantidade_nao_zero CHECK (quantidade <> 0),
               ADD CONSTRAINT movimentacoes_estoque_saldo_nao_negativo CHECK ("saldoApos" >= 0),
               ADD CONSTRAINT movimentacoes_estoque_ajuste_com_motivo
-                  CHECK (tipo <> 'MANUAL_ADJUSTMENT' OR motivo IS NOT NULL),
+                  CHECK (tipo <> 'MANUAL_ADJUSTMENT' OR btrim(coalesce(motivo, '')) <> ''),
               ADD CONSTRAINT movimentacoes_estoque_pedido_com_id
                   CHECK (tipo NOT IN ('ORDER_PLACED', 'ORDER_CANCELLED') OR "pedidoId" IS NOT NULL);
         `);

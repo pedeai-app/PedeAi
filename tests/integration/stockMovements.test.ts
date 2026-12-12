@@ -4,6 +4,7 @@ import { Customer } from '../../src/models/Customer';
 import { Product } from '../../src/models/Product';
 import { StockMovement } from '../../src/models/StockMovement';
 import { UserPermission } from '../../src/models/UserPermission';
+import { MAX_STOCK } from '../../src/utils/stockLimits';
 import { Permission } from '../../src/enum/Permission';
 import { StockMovementType } from '../../src/enum/StockMovementType';
 import { readPdvCsv } from '../../src/import/pdvCsv';
@@ -148,6 +149,69 @@ describe('Movimentacoes de estoque (com banco)', () => {
             ]);
         });
 
+        it('recusa passar do teto do estoque', async () => {
+            const admin = await createAdmin();
+            const product = await createProduct({ name: 'Gelo 3kg', stock: MAX_STOCK - 5 });
+
+            const res = await adjust(admin, { productId: product.id, quantity: 6, reason: 'Contagem' });
+
+            expect(res.status).toBe(409);
+            expect(res.body.message).toBe(`O estoque de "Gelo 3kg" passaria de ${MAX_STOCK}: tem ${MAX_STOCK - 5}.`);
+            expect((await adjust(admin, { productId: product.id, quantity: 5, reason: 'Contagem' })).status).toBe(201);
+        });
+
+        it('valida array e teto da quantidade', async () => {
+            const admin = await createAdmin();
+            const product = await createProduct();
+
+            const asArray = await adjust(admin, { productId: [product.id, 2], quantity: [1, 2], reason: 'Contagem' });
+            expect(asArray.status).toBe(422);
+            expect(asArray.body.errors.map((e: { mensagem: string }) => e.mensagem).sort()).toEqual([
+                'A quantidade deve ser um único número.',
+                'Informe um único produto.',
+            ]);
+
+            const tooBig = await adjust(admin, { productId: product.id, quantity: MAX_STOCK + 1, reason: 'Contagem' });
+            expect(tooBig.status).toBe(422);
+        });
+
+        it('dois ajustes ao mesmo tempo disputando as ultimas unidades: um passa, o outro recebe 409', async () => {
+            const admin = await createAdmin();
+            const product = await createProduct({ stock: 3 });
+
+            const results = await Promise.all([
+                adjust(admin, { productId: product.id, quantity: -2, reason: 'Quebra' }),
+                adjust(admin, { productId: product.id, quantity: -2, reason: 'Quebra' }),
+            ]);
+
+            expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+            await product.reload();
+            expect(product.stock).toBe(1);
+            expect(await StockMovement.count()).toBe(1);
+        });
+
+        it('ajustes validos em paralelo somam sem perder nenhum e com saldos encadeados', async () => {
+            const admin = await createAdmin();
+            const product = await createProduct({ stock: 10 });
+
+            const results = await Promise.all(
+                [1, 2, 3, 4].map((quantity) => adjust(admin, { productId: product.id, quantity, reason: 'Contagem' })),
+            );
+
+            expect(results.every((r) => r.status === 201)).toBe(true);
+            await product.reload();
+            expect(product.stock).toBe(20);
+            // Em ordem de saldo, cada um e o anterior mais a quantidade daquele ajuste:
+            // nenhum foi calculado sobre um valor velho.
+            const movements = (await movementsOf(product.id)).sort((a, b) => a.balanceAfter - b.balanceAfter);
+            let previous = 10;
+            for (const movement of movements) {
+                expect(movement.balanceAfter - movement.quantity).toBe(previous);
+                previous = movement.balanceAfter;
+            }
+            expect(previous).toBe(20);
+        });
+
         it('exige MANAGE_REGISTRATIONS: cliente e caixa sem a permissao ficam de fora', async () => {
             const product = await createProduct();
             const body = { productId: product.id, quantity: 1, reason: 'Contagem' };
@@ -173,6 +237,10 @@ describe('Movimentacoes de estoque (com banco)', () => {
             await adjust(admin, { productId: beer.id, quantity: -1, reason: 'Primeiro' });
             await adjust(admin, { productId: ice.id, quantity: 5, reason: 'Segundo' });
             await adjust(admin, { productId: beer.id, quantity: 2, reason: 'Terceiro' });
+            // Instantes distintos: no mesmo milissegundo o desempate seria pelo UUID, aleatorio.
+            for (const [reason, at] of [['Primeiro', '2026-12-10T12:00:00Z'], ['Segundo', '2026-12-10T12:01:00Z'], ['Terceiro', '2026-12-10T12:02:00Z']]) {
+                await StockMovement.update({ createdAt: new Date(at) }, { where: { reason }, silent: true });
+            }
 
             const all = await request(app).get('/stock-movements').set(auth(admin));
             expect(all.status).toBe(200);
@@ -202,6 +270,31 @@ describe('Movimentacoes de estoque (com banco)', () => {
 
             const day11 = await request(app).get('/stock-movements?from=2026-12-11&to=2026-12-11').set(auth(admin));
             expect(day11.body.data).toEqual([]);
+        });
+
+        it('exige sessao e MANAGE_REGISTRATIONS; token de API so le', async () => {
+            expect((await request(app).get('/stock-movements')).status).toBe(401);
+
+            const cashier = await createCashier();
+            expect((await request(app).get('/stock-movements').set(auth(cashier))).status).toBe(403);
+            expect((await request(app).get('/stock-movements').set(auth(await createCustomer()))).status).toBe(403);
+
+            const admin = await createAdmin();
+            await UserPermission.create({ userId: cashier.id, permission: Permission.MANAGE_REGISTRATIONS, grantedBy: admin.id });
+            expect((await request(app).get('/stock-movements').set(auth(cashier))).status).toBe(200);
+
+            const issued = await request(app).post('/api-tokens').set(auth(admin)).send({ name: 'MCP' });
+            expect(issued.status).toBe(201);
+            const apiToken = { Authorization: `Bearer ${issued.body.token}` };
+            expect((await request(app).get('/stock-movements').set(apiToken)).status).toBe(200);
+
+            const product = await createProduct();
+            const write = await request(app)
+                .post('/stock-movements/adjustments')
+                .set(apiToken)
+                .send({ productId: product.id, quantity: 1, reason: 'Contagem' });
+            expect(write.status).toBe(403);
+            expect(await StockMovement.count()).toBe(0);
         });
 
         it('valida os filtros', async () => {
@@ -244,6 +337,23 @@ describe('Movimentacoes de estoque (com banco)', () => {
                 reason: PRODUCT_FORM_ADJUSTMENT_REASON,
                 createdBy: admin.id,
             });
+        });
+
+        it('recusa estoque em array ou acima do teto no cadastro e na edicao', async () => {
+            const admin = await createAdmin();
+            const product = await createProduct({ stock: 10 });
+
+            const asArray = await request(app).post('/products').set(auth(admin)).send({ name: 'Cerveja', price: 10, stock: [1, 2] });
+            expect(asArray.status).toBe(422);
+            expect(asArray.body.errors.map((e: { mensagem: string }) => e.mensagem)).toEqual(['O estoque deve ser um único número.']);
+
+            const tooBig = await request(app).put(`/products/${product.id}`).set(auth(admin)).send({ stock: MAX_STOCK + 1 });
+            expect(tooBig.status).toBe(422);
+            expect(tooBig.body.errors.map((e: { mensagem: string }) => e.mensagem)).toEqual([`O estoque deve ser um número inteiro de 0 a ${MAX_STOCK}.`]);
+
+            await product.reload();
+            expect(product.stock).toBe(10);
+            expect(await StockMovement.count()).toBe(0);
         });
 
         it('edicao sem mudar o estoque nao grava movimentacao', async () => {

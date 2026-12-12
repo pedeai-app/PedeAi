@@ -1,8 +1,6 @@
 import { body, param } from "express-validator";
 import { MAX_ID } from "./deliveryValidator";
-
-// Teto do estoque de um produto: cabe com folga no INTEGER e barra erro de digitacao.
-export const MAX_STOCK = 1_000_000;
+import { MAX_STOCK } from "../utils/stockLimits";
 
 // Teto do INTEGER do Postgres (o mesmo do id). Array recusado antes da regra: o
 // isInt confere item a item e deixaria [1, 2] chegar ao banco.

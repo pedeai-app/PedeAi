@@ -7,6 +7,7 @@ import { Origin } from "../enum/Origin";
 import { StockMovementType } from "../enum/StockMovementType";
 import { PaginationParams } from "../utils/pagination";
 import { STORE_TIME_ZONE } from "../utils/storeTime";
+import { MAX_INTEGER, MAX_STOCK } from "../utils/stockLimits";
 
 export class StockMovementError extends Error {
     constructor(public readonly code: "NOT_FOUND" | "CONFLICT", message: string) {
@@ -62,6 +63,10 @@ class StockMovementService {
                 `O estoque de "${product.name}" ficaria negativo: tem ${product.stock}, a saída é de ${-input.quantity}.`,
             );
         }
+        // Barreira da coluna: sem ela o Postgres recusaria com erro 500.
+        if (balanceAfter > MAX_INTEGER) {
+            throw new StockMovementError("CONFLICT", `O estoque de "${product.name}" passaria do limite da coluna.`);
+        }
 
         product.stock = balanceAfter;
         await product.save({ fields: ["stock"], transaction });
@@ -87,6 +92,13 @@ class StockMovementService {
             const product = await Product.findByPk(input.productId, { transaction, lock: Transaction.LOCK.UPDATE });
             if (!product) {
                 throw new StockMovementError("NOT_FOUND", "Produto não encontrado.");
+            }
+            // O mesmo teto do cadastro: acima dele o formulario do produto nao salvaria mais.
+            if (product.stock + input.quantity > MAX_STOCK) {
+                throw new StockMovementError(
+                    "CONFLICT",
+                    `O estoque de "${product.name}" passaria de ${MAX_STOCK}: tem ${product.stock}.`,
+                );
             }
             return this.apply(
                 product,

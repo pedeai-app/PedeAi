@@ -148,7 +148,10 @@ class OrderService {
                 throw new Error("Carrinho não encontrado");
             }
 
-            const items = cart.get('items') as CartItem[];
+            // Em ordem de produto: todo lugar que trava varios produtos (checkout,
+            // cancelamento, importacao do PDV) trava na mesma ordem, senao duas
+            // transacoes cruzadas esperam uma pela outra (deadlock).
+            const items = [...((cart.get('items') as CartItem[]) ?? [])].sort((a, b) => a.productId - b.productId);
 
             if (!items || items.length === 0) {
                 throw new Error("Carrinho vazio");

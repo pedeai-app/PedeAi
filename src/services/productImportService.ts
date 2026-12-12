@@ -254,19 +254,19 @@ class ProductImportService {
         }
 
         if (novos.length > 0) {
-            const criados = await Product.bulkCreate(novos, { transaction });
+            const created = await Product.bulkCreate(novos, { transaction });
             report.created = novos.length;
 
             // Produto novo ja nasce com o estoque do PDV: o saldo inicial do extrato.
-            const saldos = criados.filter((p) => p.stock > 0).map((p) => ({
+            const initialBalances = created.filter((p) => p.stock > 0).map((p) => ({
                 productId: p.id,
                 type: StockMovementType.INITIAL_BALANCE,
                 quantity: p.stock,
                 balanceAfter: p.stock,
                 origin: Origin.API,
             }));
-            if (saldos.length > 0) {
-                await StockMovement.bulkCreate(saldos, {
+            if (initialBalances.length > 0) {
+                await StockMovement.bulkCreate(initialBalances, {
                     fields: ['id', 'productId', 'type', 'quantity', 'balanceAfter', 'origin'],
                     transaction,
                 });

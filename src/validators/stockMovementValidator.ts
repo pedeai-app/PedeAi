@@ -2,7 +2,7 @@ import { body, query } from "express-validator";
 import { StockMovementType } from "../enum/StockMovementType";
 import { dateRangeRules } from "./dateRangeValidator";
 import { MAX_ID } from "./deliveryValidator";
-import { MAX_STOCK } from "./productValidator";
+import { MAX_STOCK } from "../utils/stockLimits";
 
 const TYPES = Object.values(StockMovementType) as string[];
 
