@@ -854,6 +854,21 @@ export const swaggerSpec = {
                                     },
                                 },
                             },
+                            margin: {
+                                type: "object",
+                                description:
+                                    "Margem bruta dos pedidos que contam como venda, so sobre os itens com custo (custo medio do produto " +
+                                    "copiado no checkout). Itens sem custo (pedido antigo ou produto sem compra) ficam de fora; a cobertura diz quantos.",
+                                properties: {
+                                    revenueWithCost: { type: "number", description: "Venda dos itens com custo (quantidade x preco)", example: 1200 },
+                                    cost: { type: "number", description: "Custo desses itens (quantidade x custo)", example: 780 },
+                                    grossProfit: { type: "number", description: "revenueWithCost - cost", example: 420 },
+                                    marginPercent: { type: "number", nullable: true, description: "grossProfit / revenueWithCost, em %, uma casa; null sem venda com custo", example: 35 },
+                                    items: { type: "integer", description: "Itens de pedido no periodo", example: 80 },
+                                    itemsWithCost: { type: "integer", description: "Desses, quantos tem custo", example: 64 },
+                                    coveragePercent: { type: "number", nullable: true, description: "itemsWithCost / items, em %, uma casa; null sem itens", example: 80 },
+                                },
+                            },
                         },
                     },
                     stockAlerts: {

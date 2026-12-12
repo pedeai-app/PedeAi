@@ -162,7 +162,8 @@ class OrderService {
 
             // Valida estoque (com lock de linha) e calcula o total
             for (const item of items) {
-                const product = await Product.findByPk(item.productId, {
+                // Com o custo: ele e copiado para o item, como o preco.
+                const product = await Product.scope("withCost").findByPk(item.productId, {
                     transaction,
                     lock: Transaction.LOCK.UPDATE,
                 });
@@ -256,8 +257,9 @@ class OrderService {
                     productId: product.id,
                     quantity,
                     unitPrice: product.price,
+                    unitCost: product.averageCost ?? null,
                 })),
-                { transaction }
+                { fields: ["orderId", "productId", "quantity", "unitPrice", "unitCost"], transaction }
             );
 
             // Baixa de estoque, com a movimentacao de cada produto.

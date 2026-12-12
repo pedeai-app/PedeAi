@@ -40,6 +40,13 @@ interface RevenueRow {
     total: string;
 }
 
+interface MarginRow {
+    items: number;
+    itemsWithCost: number;
+    revenueWithCost: string;
+    cost: string;
+}
+
 interface StatusRow {
     status: OrderStatus;
     count: number;
@@ -73,7 +80,7 @@ class ReportService {
         // Produtos: pedido anterior a entrega no checkout nao tem subtotal, e o
         // total dele era so de produtos. Frete nulo e "a combinar" e nao entrou
         // no total, por isso conta como zero.
-        const [revenue, byStatus, topProducts, outOfStock, lowStock, withoutImage] = await Promise.all([
+        const [revenue, byStatus, topProducts, outOfStock, lowStock, withoutImage, margin] = await Promise.all([
             this.select<RevenueRow>(`
                 SELECT COUNT(*)::int AS "orderCount",
                        COALESCE(SUM(COALESCE(p."subtotalProdutos", p."valorTotal")), 0) AS "products",
@@ -110,6 +117,18 @@ class ReportService {
                 SELECT COUNT(*)::int AS "count"
                   FROM produtos
                  WHERE ativo AND ("imagemUrl" IS NULL OR "imagemUrl" = '')`),
+
+            // Margem so sobre os itens com custo (copiado no checkout): somar a venda
+            // de um item sem custo como lucro inflaria a margem.
+            this.select<MarginRow>(`
+                SELECT COUNT(*)::int AS "items",
+                       COUNT(i."custoUnitario")::int AS "itemsWithCost",
+                       COALESCE(SUM(i.quantidade * i."precoUnitario") FILTER (WHERE i."custoUnitario" IS NOT NULL), 0) AS "revenueWithCost",
+                       COALESCE(SUM(i.quantidade * i."custoUnitario"), 0) AS "cost"
+                  FROM itens_pedido i
+                  JOIN pedidos p ON p.id = i."pedidoId"
+                 WHERE ${ORDER_IN_RANGE}
+                   AND p.status IN (:revenueStatuses)`, replacements),
         ]);
 
         const totals = revenue[0];
@@ -121,6 +140,11 @@ class ReportService {
         for (const row of byStatus) {
             ordersByStatus[row.status] = row.count;
         }
+
+        const marginTotals = margin[0];
+        const revenueWithCost = toCents(Number(marginTotals.revenueWithCost));
+        const cost = toCents(Number(marginTotals.cost));
+        const grossProfit = toCents(revenueWithCost - cost);
 
         return {
             period: { ...range, timeZone: STORE_TIME_ZONE },
@@ -139,6 +163,18 @@ class ReportService {
                     quantity: row.quantity,
                     revenue: toCents(Number(row.revenue)),
                 })),
+                margin: {
+                    revenueWithCost,
+                    cost,
+                    grossProfit,
+                    // Em pontos percentuais, uma casa; nulo sem venda com custo.
+                    marginPercent: revenueWithCost > 0 ? Math.round((grossProfit / revenueWithCost) * 1000) / 10 : null,
+                    items: marginTotals.items,
+                    itemsWithCost: marginTotals.itemsWithCost,
+                    coveragePercent: marginTotals.items > 0
+                        ? Math.round((marginTotals.itemsWithCost / marginTotals.items) * 1000) / 10
+                        : null,
+                },
             },
             stockAlerts: {
                 lowStockThreshold: LOW_STOCK_THRESHOLD,

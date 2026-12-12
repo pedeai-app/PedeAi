@@ -1,6 +1,8 @@
 import request from 'supertest';
 import app from '../../src/app';
+import { CartItem } from '../../src/models/CartItem';
 import { Order } from '../../src/models/Order';
+import { OrderItem } from '../../src/models/OrderItem';
 import { Product } from '../../src/models/Product';
 import {
     createAdmin,
@@ -50,6 +52,41 @@ describe('Pedidos (com banco)', () => {
         expect(detalhe.body.deliveryAddress).toBe('Rua Antiga, 1');
         // O contato segue sendo o atual: telefone e para ligar hoje, nao registro.
         expect(detalhe.body.customer.address).toBeUndefined();
+    });
+
+    it('copia o custo medio para o item no fechamento, sem mostrar ao cliente', async () => {
+        const customer = await createCustomer();
+        const admin = await createAdmin();
+        const withCost = await createProduct({ name: 'Cerveja', averageCost: '4.73' } as Partial<Product>);
+        const withoutCost = await createProduct({ name: 'Gelo' });
+        const cart = await createCartWith(customer, withCost, 2);
+        await CartItem.create({ cartId: cart.id, productId: withoutCost.id, quantity: 1, unitPrice: withoutCost.price });
+
+        const auth = { Authorization: `Bearer ${tokenFor(customer)}` };
+        const res = await request(app).post('/orders/checkout').set(auth).send({});
+
+        expect(res.status).toBe(201);
+        const items = await OrderItem.scope('withCost').findAll({ where: { orderId: res.body.id }, order: [['productId', 'ASC']] });
+        expect(items.map((i) => i.unitCost)).toEqual(['4.73', null]);
+
+        // Custo muda depois: o item guarda o do dia.
+        await Product.scope('withCost').update({ averageCost: '9.99' }, { where: { id: withCost.id } });
+        expect((await OrderItem.scope('withCost').findOne({ where: { orderId: res.body.id, productId: withCost.id } }))!.unitCost).toBe('4.73');
+
+        // O checkout devolve o pedido sem os itens; as leituras trazem.
+        expect(res.body).not.toHaveProperty('items');
+        const seen = [
+            (await request(app).get(`/orders/my-orders/${res.body.id}`).set(auth)).body,
+            (await request(app).get('/orders/my-orders').set(auth)).body.data[0],
+            (await request(app).get(`/orders/${res.body.id}`).set({ Authorization: `Bearer ${tokenFor(admin)}` })).body,
+        ];
+        for (const order of seen) {
+            expect(order.items).toHaveLength(2);
+            for (const item of order.items) {
+                expect(item).not.toHaveProperty('unitCost');
+                expect(item.product).not.toHaveProperty('averageCost');
+            }
+        }
     });
 
     it('guarda o cpf da nota no pedido, sem tocar no cadastro do cliente', async () => {
