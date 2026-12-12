@@ -82,6 +82,8 @@ export interface OrderLine {
     quantity: number;
     // Preco gravado no item; sem ele, o preco atual do produto.
     unitPrice?: number;
+    // Custo gravado no item (margem do painel); sem ele, sem custo.
+    unitCost?: number | null;
 }
 
 interface OrderOptions {
@@ -121,6 +123,7 @@ export async function createOrder(
             productId: line.product.id,
             quantity: line.quantity,
             unitPrice: line.unitPrice ?? line.product.price,
+            unitCost: line.unitCost ?? null,
         });
     }
 

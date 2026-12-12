@@ -112,6 +112,37 @@ describe('Numeros do dashboard', () => {
         ]);
     });
 
+    it('margem so sobre os itens com custo, sem cancelados, com a cobertura', async () => {
+        const admin = await createAdmin();
+        const customer = await createCustomer();
+        const beer = await createProduct({ name: 'Cerveja', price: 10 });
+        const ice = await createProduct({ name: 'Gelo', price: 15 });
+        const at = new Date('2026-11-10T15:00:00Z');
+
+        // Venda com custo: 2 x 10,00 - 2 x 6,50 e 1 x 15,00 - 1 x 9,00.
+        await createOrder(customer, [
+            { product: beer, quantity: 2, unitCost: 6.5 },
+            { product: ice, quantity: 1, unitCost: 9 },
+        ], { status: OrderStatus.DELIVERED, createdAt: at });
+        // Item sem custo: entra na cobertura, nao na margem.
+        await createOrder(customer, [{ product: beer, quantity: 5 }], { status: OrderStatus.CONFIRMED, createdAt: at });
+        // Cancelado: fora de tudo.
+        await createOrder(customer, [{ product: ice, quantity: 9, unitCost: 1 }], { status: OrderStatus.CANCELLED, createdAt: at });
+
+        const res = await dashboard(admin, NOVEMBER);
+
+        // Lucro 13,00 sobre 35,00 = 37,14...%; cobertura 2 de 3 itens = 66,66...%.
+        expect(res.body.online.margin).toEqual({
+            revenueWithCost: 35,
+            cost: 22,
+            grossProfit: 13,
+            marginPercent: 37.1,
+            items: 3,
+            itemsWithCost: 2,
+            coveragePercent: 66.7,
+        });
+    });
+
     it('sem pedidos, zera tudo sem dividir por zero', async () => {
         const admin = await createAdmin();
 
@@ -122,6 +153,15 @@ describe('Numeros do dashboard', () => {
         expect(res.body.online.orderCount).toBe(0);
         expect(res.body.online.averageTicket).toBe(0);
         expect(res.body.online.topProducts).toEqual([]);
+        expect(res.body.online.margin).toEqual({
+            revenueWithCost: 0,
+            cost: 0,
+            grossProfit: 0,
+            marginPercent: null,
+            items: 0,
+            itemsWithCost: 0,
+            coveragePercent: null,
+        });
     });
 
     it('limita o top a 10 produtos, do mais vendido para o menos', async () => {
