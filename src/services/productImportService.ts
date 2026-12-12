@@ -5,6 +5,8 @@ import { StockMovement } from "../models/StockMovement";
 import { Origin } from "../enum/Origin";
 import { StockMovementType } from "../enum/StockMovementType";
 import stockMovementService from "./stockMovementService";
+import { MAX_UNIT_COST } from "../utils/stockLimits";
+import { roundToTwoDecimals } from "../utils/roundDecimal";
 import { Category } from "../models/Category";
 import { CsvReading, PdvLine } from "../import/pdvCsv";
 import { IGNORED_CATEGORIES, CategoryTarget, CATEGORY_MAP } from "../import/categories";
@@ -27,6 +29,8 @@ export interface ImportReport {
     createdInactive: number;
     /** Com estoque zero depois dos ajustes: aparecem como esgotados. */
     outOfStock: number;
+    /** Produtos que ganharam o custo do PDV como custo medio inicial. */
+    initialCosts: number;
     createdCategories: string[];
     discarded: LineIssue[];
     adjusted: LineIssue[];
@@ -37,6 +41,8 @@ interface NormalizedProduct {
     pdvCode: string;
     name: string;
     price: number;
+    // Nulo quando o PDV nao tem custo (vazio, zero ou invalido): fica sem custo medio.
+    cost: number | null;
     stock: number;
     target: CategoryTarget;
 }
@@ -66,6 +72,7 @@ class ProductImportService {
             unchanged: 0,
             createdInactive: 0,
             outOfStock: 0,
+            initialCosts: 0,
             createdCategories: [],
             discarded: reading.rejected.map((r) => ({
                 line: r.lineNumber, code: '', name: '', reason: r.reason,
@@ -157,12 +164,21 @@ class ProductImportService {
                 stock = Math.floor(stock);
             }
 
+            // Custo ruim nao descarta a linha: o produto entra sem custo medio.
+            // Arredonda antes de testar: 0,004 vira 0,00, que e "sem custo", nao custo zero.
+            const rawCost = brNumber(line.costPrice);
+            const roundedCost = rawCost === null ? null : roundToTwoDecimals(rawCost);
+            const cost = roundedCost !== null && roundedCost > 0 && roundedCost <= MAX_UNIT_COST
+                ? roundedCost
+                : null;
+
             vistos.add(line.code);
             products.push({
                 line,
                 pdvCode: line.code,
                 name: readableName(line.name),
                 price,
+                cost,
                 stock,
                 target,
             });
@@ -204,7 +220,8 @@ class ProductImportService {
     ): Promise<void> {
         // Travados: o estoque de cada um muda junto com a movimentacao, e um pedido
         // fechando no meio da importacao nao pode calcular sobre o saldo velho.
-        const existentes = await Product.findAll({
+        // Com o custo: so preenche o custo medio de quem ainda nao tem.
+        const existentes = await Product.scope('withCost').findAll({
             where: { pdvCode: products.map((p) => p.pdvCode) },
             order: [["id", "ASC"]],
             lock: Transaction.LOCK.UPDATE,
@@ -223,6 +240,7 @@ class ProductImportService {
                     pdvCode: product.pdvCode,
                     name: product.name,
                     price: product.price,
+                    averageCost: product.cost === null ? null : product.cost.toFixed(2),
                     stock: product.stock,
                     active,
                     categoryId: categoryIds.get(product.target.category),
@@ -230,12 +248,19 @@ class ProductImportService {
                 if (!active) {
                     report.createdInactive += 1;
                 }
+                if (product.cost !== null) {
+                    report.initialCosts += 1;
+                }
                 continue;
             }
 
+            // O custo do PDV so entra onde ainda nao ha custo: depois da primeira
+            // compra, quem manda no custo medio e a conta ponderada.
+            const fillCost = current.averageCost == null && product.cost !== null;
+
             // DECIMAL volta do pg como string: comparar como numero, senao "6.20"
             // nunca e igual a 6.2 e todo produto conta como atualizado.
-            const mudou = Number(current.price) !== product.price || current.stock !== product.stock;
+            const mudou = Number(current.price) !== product.price || current.stock !== product.stock || fillCost;
             if (!mudou) {
                 report.unchanged += 1;
                 continue;
@@ -249,7 +274,12 @@ class ProductImportService {
                     transaction,
                 );
             }
-            await current.update({ price: product.price }, { fields: ['price'], transaction });
+            if (fillCost) {
+                current.averageCost = product.cost!.toFixed(2);
+                report.initialCosts += 1;
+            }
+            current.price = product.price;
+            await current.save({ fields: fillCost ? ['price', 'averageCost'] : ['price'], transaction });
             report.updated += 1;
         }
 

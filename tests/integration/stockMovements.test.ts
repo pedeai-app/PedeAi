@@ -160,6 +160,16 @@ describe('Movimentacoes de estoque (com banco)', () => {
             expect((await adjust(admin, { productId: product.id, quantity: 5, reason: 'Contagem' })).status).toBe(201);
         });
 
+        it('saida de um estoque ja acima do teto (vindo do PDV) passa: e a correcao', async () => {
+            const admin = await createAdmin();
+            const product = await createProduct({ stock: MAX_STOCK + 500 });
+
+            const res = await adjust(admin, { productId: product.id, quantity: -100, reason: 'Contagem' });
+
+            expect(res.status).toBe(201);
+            expect(res.body.balanceAfter).toBe(MAX_STOCK + 400);
+        });
+
         it('valida array e teto da quantidade', async () => {
             const admin = await createAdmin();
             const product = await createProduct();

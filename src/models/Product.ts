@@ -2,8 +2,13 @@ import { Table, Column, Model, DataType, Default, HasMany, ForeignKey, BelongsTo
 import { CartItem } from './CartItem';
 import { Category } from './Category';
 
+// O custo medio fica fora de toda consulta por padrao: as rotas publicas devolvem o
+// produto inteiro, e o custo da loja nao pode vazar para o cliente. Quem precisa
+// dele (compras, relatorios) pede Product.scope('withCost').
 @Table({
     tableName: 'produtos',
+    defaultScope: { attributes: { exclude: ['averageCost'] } },
+    scopes: { withCost: {} },
 })
 
 export class Product extends Model {
@@ -49,6 +54,15 @@ export class Product extends Model {
         field: 'estoqueMinimo',
     })
     declare minStock: number;
+
+    // Custo medio ponderado (ADR-0002 §2.5). Nulo ate a primeira compra ou o custo
+    // inicial trazido do PDV. DECIMAL volta do pg como string.
+    @Column({
+        type: DataType.DECIMAL(10, 2),
+        allowNull: true,
+        field: 'custoMedio',
+    })
+    declare averageCost?: string | null;
 
     @Column({
         type: DataType.STRING,

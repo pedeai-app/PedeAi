@@ -20,6 +20,7 @@ export interface MovementInput {
     // Com sinal; nunca zero.
     quantity: number;
     orderId?: number | null;
+    purchaseId?: string | null;
     reason?: string | null;
     createdBy?: number | null;
 }
@@ -38,7 +39,7 @@ export interface StockMovementFilters {
     to?: string;
 }
 
-const MOVEMENT_FIELDS = ["id", "productId", "type", "quantity", "balanceAfter", "orderId", "reason", "createdBy", "origin"] as const;
+const MOVEMENT_FIELDS = ["id", "productId", "type", "quantity", "balanceAfter", "orderId", "purchaseId", "reason", "createdBy", "origin"] as const;
 
 // Inicio do dia no relogio da loja, calculado pelo Postgres (como no log de auditoria).
 const startOfStoreDay = (dateExpression: string) =>
@@ -60,7 +61,10 @@ class StockMovementService {
         if (balanceAfter < 0) {
             throw new StockMovementError(
                 "CONFLICT",
-                `O estoque de "${product.name}" ficaria negativo: tem ${product.stock}, a saída é de ${-input.quantity}.`,
+                input.quantity < 0
+                    ? `O estoque de "${product.name}" ficaria negativo: tem ${product.stock}, a saída é de ${-input.quantity}.`
+                    // Saldo legado negativo: nem a entrada o deixa em zero.
+                    : `O estoque de "${product.name}" está negativo (${product.stock}) e continuaria negativo com a entrada de ${input.quantity}; ajuste o estoque antes.`,
             );
         }
         // Barreira da coluna: sem ela o Postgres recusaria com erro 500.
@@ -78,6 +82,7 @@ class StockMovementService {
                 quantity: input.quantity,
                 balanceAfter,
                 orderId: input.orderId ?? null,
+                purchaseId: input.purchaseId ?? null,
                 reason: input.reason ?? null,
                 createdBy: input.createdBy ?? null,
                 origin: Origin.API,
@@ -94,7 +99,8 @@ class StockMovementService {
                 throw new StockMovementError("NOT_FOUND", "Produto não encontrado.");
             }
             // O mesmo teto do cadastro: acima dele o formulario do produto nao salvaria mais.
-            if (product.stock + input.quantity > MAX_STOCK) {
+            // So para entrada: a saida de um estoque ja acima do teto (vindo do PDV) e a correcao.
+            if (input.quantity > 0 && product.stock + input.quantity > MAX_STOCK) {
                 throw new StockMovementError(
                     "CONFLICT",
                     `O estoque de "${product.name}" passaria de ${MAX_STOCK}: tem ${product.stock}.`,
