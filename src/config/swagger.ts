@@ -27,6 +27,8 @@ const PERMISSIONS = [
     "MANAGE_ORDERS",
 ];
 
+const STOCK_MOVEMENT_TYPES = ["INITIAL_BALANCE", "ORDER_PLACED", "ORDER_CANCELLED", "PURCHASE", "MANUAL_ADJUSTMENT", "PDV_IMPORT"];
+
 const CANCELLATION_REASONS = ["OUT_OF_STOCK", "OUTSIDE_DELIVERY_AREA", "STORE_CLOSED", "PAYMENT_ISSUE", "CUSTOMER_REQUEST", "OTHER"];
 
 // Resposta paginada padrao (envelope { data, pagination }) usado nas listagens.
@@ -63,6 +65,7 @@ export const swaggerSpec = {
         { name: "Feriados", description: "Cadastro da gestao (MANAGE_REGISTRATIONS)" },
         { name: "Horario de funcionamento", description: "Turnos da loja; fora deles o checkout recusa o pedido" },
         { name: "Tokens de API", description: "Tokens de API do proprio ADMIN (servidor MCP)" },
+        { name: "Movimentacoes de estoque", description: "Extrato do estoque e ajuste compensatorio (MANAGE_REGISTRATIONS)" },
         { name: "Relatorios", description: "Indicadores do painel de gestao" },
         { name: "Auditoria", description: "Consulta de logs_auditoria (ADMIN)" },
         { name: "Infra", description: "Saude da API" },
@@ -312,6 +315,42 @@ export const swaggerSpec = {
                     shifts: { type: "array", items: { $ref: "#/components/schemas/StoreShift" } },
                 },
             },
+            StockMovement: {
+                type: "object",
+                description: "Uma mudanca de estoque. So INSERT: correcao e um ajuste novo.",
+                properties: {
+                    id: { type: "string", format: "uuid" },
+                    productId: { type: "integer", example: 12 },
+                    type: { type: "string", enum: STOCK_MOVEMENT_TYPES, example: "MANUAL_ADJUSTMENT" },
+                    quantity: { type: "integer", description: "Com sinal: entrada positiva, saida negativa", example: -2 },
+                    balanceAfter: { type: "integer", description: "Estoque do produto depois desta movimentacao", example: 10 },
+                    orderId: { type: "integer", nullable: true },
+                    reason: { type: "string", nullable: true, example: "Duas garrafas quebradas." },
+                    createdBy: { type: "integer", nullable: true, description: "Nulo na importacao do PDV e no saldo inicial do extrato" },
+                    origin: { type: "string", enum: ["API", "PDV"] },
+                    createdAt: { type: "string", format: "date-time" },
+                    product: {
+                        type: "object",
+                        description: "So na listagem",
+                        properties: { id: { type: "integer" }, name: { type: "string" } },
+                    },
+                    author: {
+                        type: "object",
+                        nullable: true,
+                        description: "So na listagem",
+                        properties: { id: { type: "integer" }, name: { type: "string" } },
+                    },
+                },
+            },
+            StockAdjustmentInput: {
+                type: "object",
+                required: ["productId", "quantity", "reason"],
+                properties: {
+                    productId: { type: "integer", minimum: 1, example: 12 },
+                    quantity: { type: "integer", minimum: -1000000, maximum: 1000000, description: "Com sinal, diferente de zero", example: -2 },
+                    reason: { type: "string", minLength: 3, maxLength: 500, example: "Duas garrafas quebradas." },
+                },
+            },
             StoreClosed: {
                 type: "object",
                 properties: {
@@ -376,7 +415,13 @@ export const swaggerSpec = {
                     name: { type: "string", minLength: 2, maxLength: 255, example: "X-Burger" },
                     description: { type: "string", example: "Hamburguer artesanal" },
                     price: { type: "number", format: "float", minimum: 0, example: 25.9 },
-                    stock: { type: "integer", minimum: 0, example: 50 },
+                    stock: {
+                        type: "integer",
+                        minimum: 0,
+                        maximum: 1000000,
+                        example: 50,
+                        description: "No cadastro vira o saldo inicial; na edicao, a diferenca vira um MANUAL_ADJUSTMENT no extrato",
+                    },
                     minStock: { type: "integer", minimum: 0, maximum: 2147483647, default: 0, example: 6 },
                     imageUrl: { type: "string", format: "uri", example: "https://cdn/x.png" },
                     active: { type: "boolean", example: true },
@@ -1673,7 +1718,7 @@ export const swaggerSpec = {
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
                     "404": { $ref: "#/components/responses/NotFound" },
-                    "409": { description: "Produto ja aparece em pedidos: desative em vez de excluir", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                    "409": { description: "Produto ja tem pedidos ou movimentacoes de estoque: desative em vez de excluir", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                 },
             },
         },
@@ -2125,6 +2170,61 @@ export const swaggerSpec = {
                     "403": {
                         description: "Sem a permissao VIEW_REPORTS, ou senha temporaria pendente de troca",
                         content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+                    },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { $ref: "#/components/responses/TooManyRequests" },
+                },
+            },
+        },
+        "/stock-movements": {
+            get: {
+                tags: ["Movimentacoes de estoque"],
+                summary: "Extrato de movimentacoes de estoque (paginado)",
+                security: bearerOrApiToken,
+                description:
+                    "Do mais novo para o mais antigo. `from` e `to` sao dias no fuso da loja (America/Sao_Paulo), " +
+                    "os dois inclusive. Exige MANAGE_REGISTRATIONS.",
+                parameters: [
+                    { $ref: "#/components/parameters/PageParam" },
+                    { $ref: "#/components/parameters/LimitParam" },
+                    { name: "productId", in: "query", required: false, schema: { type: "integer", minimum: 1 } },
+                    { name: "type", in: "query", required: false, schema: { type: "string", enum: STOCK_MOVEMENT_TYPES } },
+                    { name: "from", in: "query", required: false, description: "Primeiro dia (AAAA-MM-DD)", schema: { type: "string", format: "date" } },
+                    { name: "to", in: "query", required: false, description: "Ultimo dia, inclusive (AAAA-MM-DD), igual ou depois de `from`", schema: { type: "string", format: "date" } },
+                ],
+                responses: {
+                    "200": {
+                        description: "Lista paginada",
+                        content: { "application/json": { schema: paginatedResponse("#/components/schemas/StockMovement") } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { $ref: "#/components/responses/TooManyRequests" },
+                },
+            },
+        },
+        "/stock-movements/adjustments": {
+            post: {
+                tags: ["Movimentacoes de estoque"],
+                summary: "Ajuste manual do estoque (contagem, perda, quebra)",
+                security: [{ bearerAuth: [] }],
+                description: "Grava um MANUAL_ADJUSTMENT e muda o estoque do produto na mesma transacao. Exige MANAGE_REGISTRATIONS.",
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: { $ref: "#/components/schemas/StockAdjustmentInput" } } },
+                },
+                responses: {
+                    "201": {
+                        description: "Movimentacao gravada",
+                        content: { "application/json": { schema: { $ref: "#/components/schemas/StockMovement" } } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { $ref: "#/components/responses/ForbiddenRegistrations" },
+                    "404": { $ref: "#/components/responses/NotFound" },
+                    "409": {
+                        description: "O estoque ficaria negativo",
+                        content: { "application/json": { schema: { type: "object", properties: { message: { type: "string" } } } } },
                     },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                     "429": { $ref: "#/components/responses/TooManyRequests" },

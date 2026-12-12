@@ -21,6 +21,7 @@ import apiTokenRoutes from './routes/apiTokenRoutes';
 import reportRoutes from './routes/reportRoutes';
 import auditLogRoutes from './routes/auditLogRoutes';
 import storeHoursRoutes from './routes/storeHoursRoutes';
+import stockMovementRoutes from './routes/stockMovementRoutes';
 import { notFoundHandler, errorHandler } from "./middlewares/errorHandler";
 
 const app = express();
@@ -70,6 +71,7 @@ app.use('/api-tokens', apiTokenRoutes);
 app.use('/reports', reportRoutes);
 app.use('/audit-logs', auditLogRoutes);
 app.use('/store-hours', storeHoursRoutes);
+app.use('/stock-movements', stockMovementRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

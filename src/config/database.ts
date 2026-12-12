@@ -14,6 +14,7 @@ import { PaymentMethod } from '../models/PaymentMethod';
 import { Holiday } from '../models/Holiday';
 import { ApiToken } from '../models/ApiToken';
 import { OrderStatusChange } from '../models/OrderStatusChange';
+import { StockMovement } from '../models/StockMovement';
 import { RateLimitCounter } from '../models/RateLimitCounter';
 import { StoreShift } from '../models/StoreShift';
 
@@ -26,5 +27,5 @@ if (!databaseUrl) {
 export const sequelize = new Sequelize(databaseUrl, {
     dialect: 'postgres',
     logging: false,
-    models: [Customer, Product, Cart, CartItem, Order, OrderItem, Category, UserPermission, AuditLog, DeliveryConfig, CustomerAddress, PaymentMethod, Holiday, ApiToken, OrderStatusChange, RateLimitCounter, StoreShift],
+    models: [Customer, Product, Cart, CartItem, Order, OrderItem, Category, UserPermission, AuditLog, DeliveryConfig, CustomerAddress, PaymentMethod, Holiday, ApiToken, OrderStatusChange, RateLimitCounter, StoreShift, StockMovement],
 });
