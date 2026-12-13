@@ -25,6 +25,7 @@ import { AuditAction } from "../enum/AuditAction";
 import { Origin } from "../enum/Origin";
 import auditLogService from "./auditLogService";
 import { canTransition, ORDER_STATUS_LABELS, OrderStatusError } from "./orderTransitions";
+import pushService from "./pushService";
 
 export interface StatusChangeInput {
     status: OrderStatus;
@@ -130,7 +131,7 @@ class OrderService {
         const worthMeasuring = estimate !== null && estimate >= deliveryConfig!.minOrderAmount;
         const route = worthMeasuring ? await deliveryService.measure(deliveryConfig!, address!) : null;
 
-        return await sequelize.transaction(async (transaction) => {
+        const placed = await sequelize.transaction(async (transaction) => {
 
             const customer = await Customer.findByPk(customerId, { transaction });
 
@@ -278,6 +279,10 @@ class OrderService {
 
             return order;
         });
+
+        // Depois do commit: pedido desfeito nao avisa ninguem, e aviso que falha nao desfaz o pedido.
+        pushService.notifyOrderPlaced(placed);
+        return placed;
     }
 
     // Estimativa sem lock, so para decidir se vale consultar o mapa; null sem itens.
@@ -428,7 +433,8 @@ class OrderService {
             throw new OrderStatusError("INVALID", "Descreva o motivo na observação.");
         }
 
-        return await sequelize.transaction(async (transaction) => {
+        let from: OrderStatus | undefined;
+        const changed = await sequelize.transaction(async (transaction) => {
             const where: WhereOptions<Order> = ownerId === undefined ? { id: orderId } : { id: orderId, customerId: ownerId };
             const order = await Order.findOne({
                 where,
@@ -440,7 +446,7 @@ class OrderService {
                 throw new OrderStatusError("NOT_FOUND", "Pedido não encontrado.");
             }
 
-            const from = order.status;
+            from = order.status;
 
             if (requiredFrom !== undefined && from !== requiredFrom) {
                 throw new OrderStatusError(
@@ -479,6 +485,10 @@ class OrderService {
 
             return order;
         });
+
+        // Depois do commit, como no checkout.
+        pushService.notifyStatusChanged({ order: changed, from: from!, reason, note, actorId });
+        return changed;
     }
 
     private auditActionFor(from: OrderStatus, to: OrderStatus): AuditAction {

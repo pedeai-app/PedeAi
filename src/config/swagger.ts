@@ -70,6 +70,7 @@ export const swaggerSpec = {
         { name: "Relatorios", description: "Indicadores do painel de gestao" },
         { name: "Auditoria", description: "Consulta de logs_auditoria (ADMIN)" },
         { name: "Infra", description: "Saude da API" },
+        { name: "Push", description: "Avisos do navegador (Web Push) de pedido novo e de mudanca de status" },
     ],
     components: {
         securitySchemes: {
@@ -666,6 +667,21 @@ export const swaggerSpec = {
                         enum: [true],
                         description: "Aceite da politica de privacidade (pagina /privacidade). So o booleano true e aceito; a API grava quando e a versao do texto.",
                         example: true,
+                    },
+                },
+            },
+            PushSubscriptionInput: {
+                type: "object",
+                required: ["endpoint", "keys"],
+                properties: {
+                    endpoint: { type: "string", example: "https://fcm.googleapis.com/fcm/send/abc123" },
+                    keys: {
+                        type: "object",
+                        required: ["p256dh", "auth"],
+                        properties: {
+                            p256dh: { type: "string", description: "Chave publica P-256 do navegador (base64url)" },
+                            auth: { type: "string", description: "Segredo de autenticacao (base64url)" },
+                        },
                     },
                 },
             },
@@ -2317,6 +2333,61 @@ export const swaggerSpec = {
                     "404": { $ref: "#/components/responses/NotFound" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                     "429": { $ref: "#/components/responses/TooManyRequests" },
+                },
+            },
+        },
+        "/push/public-key": {
+            get: {
+                tags: ["Push"],
+                summary: "Chave publica VAPID para o navegador assinar os avisos",
+                security: [{ bearerAuth: [] }],
+                responses: {
+                    "200": {
+                        description: "Chave publica (base64url)",
+                        content: { "application/json": { schema: { type: "object", properties: { publicKey: { type: "string" } } } } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "503": { description: "Push nao configurado neste servidor (sem as chaves VAPID)", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                },
+            },
+        },
+        "/push/subscriptions": {
+            post: {
+                tags: ["Push"],
+                summary: "Registra este dispositivo para receber avisos",
+                description:
+                    "Corpo = `PushSubscription.toJSON()` do navegador. O mesmo endpoint assinando de novo atualiza a linha " +
+                    "(inclusive se outra pessoa entrou no mesmo navegador). Cada usuario guarda ate 10 dispositivos; " +
+                    "passou disso, o mais antigo sai. So servicos de push conhecidos sao aceitos (FCM, Mozilla, Apple, Windows). " +
+                    "Quem tem MANAGE_ORDERS recebe pedido novo e cancelamento pelo cliente; o cliente recebe as mudancas de status do proprio pedido.",
+                security: [{ bearerAuth: [] }],
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: { $ref: "#/components/schemas/PushSubscriptionInput" } } },
+                },
+                responses: {
+                    "201": {
+                        description: "Dispositivo registrado",
+                        content: { "application/json": { schema: { type: "object", properties: { endpoint: { type: "string" }, createdAt: { type: "string", format: "date-time" } } } } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "503": { description: "Push nao configurado neste servidor", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                },
+            },
+            delete: {
+                tags: ["Push"],
+                summary: "Desativa os avisos neste dispositivo",
+                description: "So apaga assinatura do proprio usuario. Idempotente: 204 mesmo se ja nao existia.",
+                security: [{ bearerAuth: [] }],
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: { type: "object", required: ["endpoint"], properties: { endpoint: { type: "string" } } } } },
+                },
+                responses: {
+                    "204": { description: "Desativado" },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },
         },
