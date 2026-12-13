@@ -143,6 +143,27 @@ describe('Numeros do dashboard', () => {
         });
     });
 
+    it('com venda mas nenhum item com custo, margem nula e cobertura zero', async () => {
+        const admin = await createAdmin();
+        const customer = await createCustomer();
+        const beer = await createProduct({ name: 'Cerveja', price: 10 });
+        const at = new Date('2026-11-10T15:00:00Z');
+
+        await createOrder(customer, [{ product: beer, quantity: 2 }], { status: OrderStatus.DELIVERED, createdAt: at });
+
+        const res = await dashboard(admin, NOVEMBER);
+
+        expect(res.body.online.margin).toEqual({
+            revenueWithCost: 0,
+            cost: 0,
+            grossProfit: 0,
+            marginPercent: null,
+            items: 1,
+            itemsWithCost: 0,
+            coveragePercent: 0,
+        });
+    });
+
     it('sem pedidos, zera tudo sem dividir por zero', async () => {
         const admin = await createAdmin();
 
