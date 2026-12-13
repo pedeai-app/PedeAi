@@ -175,6 +175,13 @@ export const swaggerSpec = {
                     email: { type: "string", example: "maria@email.com" },
                     role: { type: "string", enum: ROLES, example: "CUSTOMER" },
                     status: { type: "string", enum: ["ACTIVE", "INACTIVE", "ANONYMIZED"], example: "ACTIVE" },
+                    privacyAcceptedAt: {
+                        type: "string",
+                        format: "date-time",
+                        nullable: true,
+                        description: "Quando aceitou a politica de privacidade; nulo em conta anterior a ela e nas contas da equipe.",
+                    },
+                    privacyVersion: { type: "string", nullable: true, example: "2026-12-13" },
                     createdAt: { type: "string", format: "date-time" },
                     updatedAt: { type: "string", format: "date-time" },
                 },
@@ -640,7 +647,7 @@ export const swaggerSpec = {
             },
             RegisterInput: {
                 type: "object",
-                required: ["nome", "telefone", "endereco", "email", "senha"],
+                required: ["name", "phone", "address", "email", "password", "acceptPrivacy"],
                 properties: {
                     name: { type: "string", minLength: 3, maxLength: 150, example: "Maria Silva" },
                     cpf: {
@@ -654,11 +661,17 @@ export const swaggerSpec = {
                     address: { type: "string", example: "Rua A, 100" },
                     email: { type: "string", format: "email", example: "maria@email.com" },
                     password: { type: "string", minLength: 8, example: "senha123" },
+                    acceptPrivacy: {
+                        type: "boolean",
+                        enum: [true],
+                        description: "Aceite da politica de privacidade (pagina /privacidade). So o booleano true e aceito; a API grava quando e a versao do texto.",
+                        example: true,
+                    },
                 },
             },
             LoginInput: {
                 type: "object",
-                required: ["email", "senha"],
+                required: ["email", "password"],
                 properties: {
                     email: { type: "string", format: "email", example: "admin@pedeai.com" },
                     password: { type: "string", example: "senha123" },

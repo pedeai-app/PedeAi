@@ -35,6 +35,11 @@ export const registerValidator = [
     body("password")
         .notEmpty().withMessage("A senha é obrigatória.")
         .isLength({ min: MIN_PASSWORD_LENGTH }).withMessage(PASSWORD_TOO_SHORT),
+
+    // So o booleano true vale: "true", 1 ou "sim" nao provam que a caixa foi marcada.
+    body("acceptPrivacy")
+        .custom((value) => value === true)
+        .withMessage("Aceite a política de privacidade para criar a conta."),
 ];
 
 export const changePasswordValidator = [

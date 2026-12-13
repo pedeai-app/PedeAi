@@ -110,6 +110,22 @@ export class Customer extends Model {
     })
     declare status: CustomerStatus;
 
+    // Aceite da politica de privacidade no cadastro (LGPD). Nulo em conta anterior a
+    // politica e nas contas da equipe. Ver config/privacy.
+    @Column({
+        type: DataType.DATE,
+        allowNull: true,
+        field: 'privacidadeAceitaEm',
+    })
+    declare privacyAcceptedAt: Date | null;
+
+    @Column({
+        type: DataType.STRING(20),
+        allowNull: true,
+        field: 'privacidadeVersao',
+    })
+    declare privacyVersion: string | null;
+
     @CreatedAt
     declare createdAt: Date;
 

@@ -1,6 +1,8 @@
 import request from 'supertest';
 import app from '../../src/app';
 import { createAdmin, createCustomer, tokenFor } from './helpers/factories';
+import { Customer } from '../../src/models/Customer';
+import { PRIVACY_POLICY_VERSION } from '../../src/config/privacy';
 
 describe('Clientes (com banco)', () => {
 
@@ -96,6 +98,7 @@ describe('Cadastro (com banco)', () => {
             address: 'Rua Sem Cpf, 1',
             email: 'semcpf@teste.com',
             password: 'senha123',
+            acceptPrivacy: true,
         });
 
         expect(res.status).toBe(201);
@@ -112,6 +115,7 @@ describe('Cadastro (com banco)', () => {
             address: 'Rua X, 1',
             email: 'tentativa@teste.com',
             password: 'senha123',
+            acceptPrivacy: true,
             role: 'ADMIN',
         });
 
@@ -129,9 +133,64 @@ describe('Cadastro (com banco)', () => {
             address: 'Rua Y, 2',
             email: 'outro@teste.com',
             password: 'senha123',
+            acceptPrivacy: true,
         });
 
         expect(res.status).toBe(400);
         expect(res.body.message).toBe('CPF ja cadastrado.');
+    });
+
+    it('grava quando e qual versao da politica de privacidade o cliente aceitou', async () => {
+        const before = Date.now();
+        const res = await request(app).post('/auth/register').send({
+            name: 'Cliente Aceite',
+            phone: '41999998888',
+            address: 'Rua Z, 3',
+            email: 'aceite@teste.com',
+            password: 'senha123',
+            acceptPrivacy: true,
+        });
+
+        expect(res.status).toBe(201);
+        expect(res.body.privacyVersion).toBe(PRIVACY_POLICY_VERSION);
+        expect(new Date(res.body.privacyAcceptedAt).getTime()).toBeGreaterThanOrEqual(before - 1000);
+        expect(res.body.acceptPrivacy).toBeUndefined();
+    });
+
+    it.each([
+        ['sem o aceite', undefined],
+        ['com o aceite recusado', false],
+        ['com o aceite em texto', 'true'],
+        ['com o aceite como numero', 1],
+    ])('recusa cadastro %s e nao cria a conta', async (_case, acceptPrivacy) => {
+        const res = await request(app).post('/auth/register').send({
+            name: 'Sem Aceite',
+            phone: '41999998888',
+            address: 'Rua W, 4',
+            email: 'semaceite@teste.com',
+            password: 'senha123',
+            acceptPrivacy,
+        });
+
+        expect(res.status).toBe(422);
+        expect(res.body.errors).toContainEqual(expect.objectContaining({
+            campo: 'acceptPrivacy',
+            mensagem: 'Aceite a política de privacidade para criar a conta.',
+        }));
+        expect(await Customer.count({ where: { email: 'semaceite@teste.com' } })).toBe(0);
+    });
+
+    it('nao deixa o admin mexer no aceite pelo PUT do cliente', async () => {
+        const admin = await createAdmin();
+        const customer = await createCustomer();
+
+        const res = await request(app).put(`/customers/${customer.id}`)
+            .set('Authorization', `Bearer ${tokenFor(admin)}`)
+            .send({ privacyAcceptedAt: '2020-01-01T00:00:00Z', privacyVersion: 'forjada' });
+
+        expect(res.status).toBe(200);
+        await customer.reload();
+        expect(customer.privacyAcceptedAt).toBeNull();
+        expect(customer.privacyVersion).toBeNull();
     });
 });

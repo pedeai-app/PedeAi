@@ -9,6 +9,7 @@ import { Role } from "../enum/Role";
 import { AuditAction } from "../enum/AuditAction";
 import auditLogService, { AuditEntry } from "./auditLogService";
 import permissionService from "./permissionService";
+import { PRIVACY_POLICY_VERSION } from "../config/privacy";
 
 // Log de login nao pode derrubar o login: se o INSERT falhar, a pessoa entra (ou
 // recebe a recusa) igual, e a falha fica no console.
@@ -94,7 +95,10 @@ class AuthService {
                 address,
                 email,
                 password: passwordHash,
-                role: Role.CUSTOMER
+                role: Role.CUSTOMER,
+                // O validator so deixa chegar aqui quem aceitou a politica.
+                privacyAcceptedAt: new Date(),
+                privacyVersion: PRIVACY_POLICY_VERSION,
             });
 
             return Customer.findByPk(customer.id);
