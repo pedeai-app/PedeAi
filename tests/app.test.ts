@@ -117,6 +117,7 @@ describe('Middlewares de segurança e validação (sem banco)', () => {
                 address: 'Rua A',
                 email: 'fulano@teste.com',
                 password: 'senha123',
+                acceptPrivacy: true,
             });
             expect(res.status).toBe(422);
         });

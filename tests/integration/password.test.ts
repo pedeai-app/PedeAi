@@ -127,6 +127,7 @@ describe('Regras de senha e login (com banco)', () => {
             address: 'Rua A',
             email: 'curta@teste.com',
             password: '1234567',
+            acceptPrivacy: true,
         });
         const change = await request(app).post('/auth/change-password')
             .set('Authorization', `Bearer ${tokenFor(customer)}`)

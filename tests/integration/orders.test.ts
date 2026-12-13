@@ -79,6 +79,8 @@ describe('Pedidos (com banco)', () => {
             (await request(app).get(`/orders/my-orders/${res.body.id}`).set(auth)).body,
             (await request(app).get('/orders/my-orders').set(auth)).body.data[0],
             (await request(app).get(`/orders/${res.body.id}`).set({ Authorization: `Bearer ${tokenFor(admin)}` })).body,
+            // Listagem de quem tem MANAGE_ORDERS (o caixa sem VIEW_REPORTS tambem le).
+            (await request(app).get('/orders').set({ Authorization: `Bearer ${tokenFor(admin)}` })).body.data[0],
         ];
         for (const order of seen) {
             expect(order.items).toHaveLength(2);
