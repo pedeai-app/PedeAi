@@ -130,6 +130,10 @@ describe('Assinatura de push', () => {
         ['quebra de linha no host', 'https://atacante.com\n.notify.windows.com/x'],
         ['espaco nas pontas', ' https://fcm.googleapis.com/fcm/send/x'],
         ['usuario e senha na URL', 'https://user:senha@fcm.googleapis.com/fcm/send/x'],
+        // Aceitos no host pelo new URL(), mas o url.parse() corta o host neles.
+        ['ponto e virgula no host', 'https://127.0.0.1;.push.apple.com/x'],
+        ['aspas no host', "https://169.254.169.254'.notify.windows.com/x"],
+        ['chave no host', 'https://atacante.com{.push.apple.com/x'],
     ])('recusa endpoint de %s (a API faria POST nele)', async (_case, endpoint) => {
         const customer = await createCustomer();
 

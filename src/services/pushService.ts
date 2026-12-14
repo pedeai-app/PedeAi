@@ -19,12 +19,16 @@ import { Role } from "../enum/Role";
 // Servicos de push dos navegadores. A API faz POST no endpoint que o navegador
 // informou: sem esta lista, uma assinatura forjada faria a API chamar qualquer
 // endereco (inclusive da rede interna).
+// Subdominio so com letra, numero e hifen: o new URL() deixa passar ; ' " ` { } no
+// host, e o url.parse() do web-push corta o host neles ("127.0.0.1;.push.apple.com").
 const PUSH_SERVICE_HOSTS: readonly RegExp[] = [
     /^fcm\.googleapis\.com$/, // Chrome, Edge, Android
     /^updates\.push\.services\.mozilla\.com$/, // Firefox
-    /(^|\.)push\.apple\.com$/, // Safari, iPhone com o site na tela de inicio
-    /(^|\.)notify\.windows\.com$/, // Edge antigo no Windows
+    /^([a-z0-9-]+\.)*push\.apple\.com$/, // Safari, iPhone com o site na tela de inicio
+    /^([a-z0-9-]+\.)*notify\.windows\.com$/, // Edge antigo no Windows
 ];
+
+const DNS_HOSTNAME = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
 
 // Dispositivos por usuario. Passou disso, o mais antigo sai: cada navegador
 // reinstalado gera uma assinatura nova, e as velhas nao avisam que morreram.
@@ -67,6 +71,7 @@ export function normalizePushEndpoint(endpoint: string): string | null {
         && url.port === ""
         && url.username === ""
         && url.password === ""
+        && DNS_HOSTNAME.test(url.hostname)
         && PUSH_SERVICE_HOSTS.some((host) => host.test(url.hostname))
         && url.href.length <= MAX_ENDPOINT_LENGTH;
     return allowed ? url.href : null;
@@ -206,7 +211,8 @@ class PushService {
                 transaction,
             });
             if (stale.length > 0) {
-                await PushSubscription.destroy({ where: { id: stale.map((s) => s.id) }, transaction });
+                // customerId junto: a linha pode ter mudado de dono depois da consulta.
+                await PushSubscription.destroy({ where: { id: stale.map((s) => s.id), customerId }, transaction });
             }
 
             return subscription;
