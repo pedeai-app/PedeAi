@@ -6,6 +6,7 @@ import { PushSubscription } from '../../src/models/PushSubscription';
 import { UserPermission } from '../../src/models/UserPermission';
 import { CustomerStatus } from '../../src/enum/CustomerStatus';
 import { OrderStatus } from '../../src/enum/OrderStatus';
+import { DeliveryType } from '../../src/enum/DeliveryType';
 import { Permission } from '../../src/enum/Permission';
 import pushService, { MAX_SUBSCRIPTIONS_PER_CUSTOMER, PushSender } from '../../src/services/pushService';
 import {
@@ -123,6 +124,12 @@ describe('Assinatura de push', () => {
         ['dominio parecido', 'https://fcm.googleapis.com.exemplo.com/x'],
         ['porta trocada', 'https://fcm.googleapis.com:8443/x'],
         ['nao e endereco', 'nao-e-url'],
+        // new URL() descarta \t e \n e veria host da Apple/Windows; o url.parse()
+        // do web-push corta o host no caractere e mandaria o POST para o outro lado.
+        ['tab no host (127.0.0.1 para o web-push)', 'https://127.0.0.1\t.push.apple.com/x'],
+        ['quebra de linha no host', 'https://atacante.com\n.notify.windows.com/x'],
+        ['espaco nas pontas', ' https://fcm.googleapis.com/fcm/send/x'],
+        ['usuario e senha na URL', 'https://user:senha@fcm.googleapis.com/fcm/send/x'],
     ])('recusa endpoint de %s (a API faria POST nele)', async (_case, endpoint) => {
         const customer = await createCustomer();
 
@@ -131,6 +138,76 @@ describe('Assinatura de push', () => {
 
         expect(res.status).toBe(422);
         expect(res.body.errors).toContainEqual({ campo: 'endpoint', mensagem: 'Serviço de notificação não reconhecido.' });
+        expect(await PushSubscription.count()).toBe(0);
+    });
+
+    it('grava o endpoint normalizado: o mesmo aparelho com host em maiusculas nao duplica', async () => {
+        const customer = await createCustomer();
+
+        const res = await request(app).post('/push/subscriptions').set(auth(customer))
+            .send({ endpoint: 'https://FCM.GoogleApis.com/fcm/send/Abc', keys: { p256dh: P256DH, auth: AUTH } });
+        await subscribe(customer, 'Abc');
+
+        expect(res.status).toBe(201);
+        expect(res.body.endpoint).toBe(endpointFor('Abc'));
+        expect((await PushSubscription.findAll()).map((s) => s.endpoint)).toEqual([endpointFor('Abc')]);
+
+        const off = await request(app).delete('/push/subscriptions').set(auth(customer))
+            .send({ endpoint: 'https://FCM.googleapis.com/fcm/send/Abc' });
+        expect(off.status).toBe(204);
+        expect(await PushSubscription.count()).toBe(0);
+    });
+
+    it('reassinar o aparelho mais antigo o mantem; sai o seguinte', async () => {
+        const customer = await createCustomer();
+        for (let n = 0; n < MAX_SUBSCRIPTIONS_PER_CUSTOMER; n++) {
+            await subscribe(customer, `aparelho-${n}`);
+        }
+
+        await subscribe(customer, 'aparelho-0');
+        await subscribe(customer, 'aparelho-novo');
+
+        const endpoints = (await PushSubscription.findAll()).map((s) => s.endpoint);
+        expect(endpoints).toHaveLength(MAX_SUBSCRIPTIONS_PER_CUSTOMER);
+        expect(endpoints).toContain(endpointFor('aparelho-0'));
+        expect(endpoints).not.toContain(endpointFor('aparelho-1'));
+    });
+
+    it('assinaturas simultaneas nao furam o limite de dispositivos', async () => {
+        const customer = await createCustomer();
+        for (let n = 0; n < MAX_SUBSCRIPTIONS_PER_CUSTOMER - 1; n++) {
+            await subscribe(customer, `aparelho-${n}`);
+        }
+
+        const results = await Promise.all([subscribe(customer, 'aba-1'), subscribe(customer, 'aba-2'), subscribe(customer, 'aba-3')]);
+
+        expect(results.map((r) => r.status)).toEqual([201, 201, 201]);
+        expect(await PushSubscription.count({ where: { customerId: customer.id } })).toBe(MAX_SUBSCRIPTIONS_PER_CUSTOMER);
+    });
+
+    it('o mesmo navegador assinando em duas abas ao mesmo tempo grava uma linha', async () => {
+        const customer = await createCustomer();
+
+        const results = await Promise.all([subscribe(customer, 'duas-abas'), subscribe(customer, 'duas-abas')]);
+
+        expect(results.map((r) => r.status)).toEqual([201, 201]);
+        expect(await PushSubscription.count()).toBe(1);
+    });
+
+    it('token de API nao assina, nao desativa e nao pega a chave', async () => {
+        const admin = await createAdmin();
+        const issued = await request(app).post('/api-tokens').set(auth(admin)).send({ name: 'MCP' });
+        expect(issued.status).toBe(201);
+        const bearer = { Authorization: `Bearer ${issued.body.token}` };
+
+        const key = await request(app).get('/push/public-key').set(bearer);
+        const created = await request(app).post('/push/subscriptions').set(bearer).send(subscriptionBody('mcp'));
+        const removed = await request(app).delete('/push/subscriptions').set(bearer).send({ endpoint: endpointFor('mcp') });
+
+        expect(key.status).toBe(403);
+        expect(key.body.message).toBe('Token de API não recebe avisos.');
+        expect(created.status).toBe(403);
+        expect(removed.status).toBe(403);
         expect(await PushSubscription.count()).toBe(0);
     });
 
@@ -201,7 +278,21 @@ describe('Avisos de pedido', () => {
             tag: `pedido-${res.body.id}`,
         });
         const [, , options] = sent.mock.calls[0];
-        expect(options).toMatchObject({ TTL: 3600, urgency: 'high', vapidDetails: { publicKey: vapid.publicKey } });
+        expect(options).toMatchObject({ TTL: 3600, urgency: 'high', timeout: 10000, vapidDetails: { publicKey: vapid.publicKey } });
+    });
+
+    it('operador com senha temporaria pendente nao recebe aviso da loja', async () => {
+        // Senha redefinida (celular perdido): o aparelho antigo para de receber.
+        const cashier = await createCashier({ temporaryPassword: true });
+        await PushSubscription.create({ customerId: cashier.id, endpoint: endpointFor('caixa'), p256dh: P256DH, auth: AUTH });
+        const buyer = await createCustomer({ email: 'comprador@teste.com' });
+        await createCartWith(buyer, await createProduct());
+
+        const res = await request(app).post('/orders/checkout').set(auth(buyer)).send({});
+        await pushService.idle();
+
+        expect(res.status).toBe(201);
+        expect(sent).not.toHaveBeenCalled();
     });
 
     it('extra MANAGE_ORDERS de quem trabalha na loja conta', async () => {
@@ -241,6 +332,50 @@ describe('Avisos de pedido', () => {
             'Pedido entregue. Obrigado pela compra!',
         ]);
         expect(got[0]).toMatchObject({ title: `Pedido #${order.id}`, url: `/pedidos/${order.id}`, tag: `pedido-${order.id}` });
+    });
+
+    it('retirada entregue diz retirado', async () => {
+        const admin = await createAdmin();
+        const buyer = await createCustomer({ email: 'comprador@teste.com' });
+        await subscribe(buyer, 'comprador');
+        const order = await createOrder(buyer, [{ product: await createProduct(), quantity: 1 }], { status: OrderStatus.PREPARING });
+        await order.update({ deliveryType: DeliveryType.PICKUP });
+
+        const res = await request(app).patch(`/orders/${order.id}/status`).set(auth(admin)).send({ status: 'DELIVERED' });
+        expect(res.status).toBe(200);
+        await pushService.idle();
+
+        expect(delivered().map((d) => d.body)).toEqual(['Pedido retirado. Obrigado pela compra!']);
+    });
+
+    it('observacao so de pontuacao cai no texto padrao do motivo', async () => {
+        const admin = await createAdmin();
+        const buyer = await createCustomer({ email: 'comprador@teste.com' });
+        await subscribe(buyer, 'comprador');
+        const order = await createOrder(buyer, [{ product: await createProduct(), quantity: 1 }]);
+
+        await request(app).post(`/orders/${order.id}/reject`).set(auth(admin)).send({ reason: 'OTHER', note: '...' });
+        await pushService.idle();
+
+        expect(delivered().map((d) => d.body)).toEqual(['Seu pedido foi recusado: outro motivo.']);
+    });
+
+    it('atendente que recusa ou cancela o proprio pedido nao vira "o cliente cancelou"', async () => {
+        const admin = await createAdmin({ email: 'admin@teste.com' });
+        const cashier = await createCashier({ email: 'caixa@teste.com' });
+        await subscribe(admin, 'admin');
+        await subscribe(cashier, 'caixa');
+        const pending = await createOrder(cashier, [{ product: await createProduct(), quantity: 1 }]);
+        const confirmed = await createOrder(cashier, [{ product: await createProduct({ name: 'Outro' }), quantity: 1 }], { status: OrderStatus.CONFIRMED });
+
+        const rejected = await request(app).post(`/orders/${pending.id}/reject`).set(auth(cashier)).send({ reason: 'OUT_OF_STOCK' });
+        const cancelled = await request(app).patch(`/orders/${confirmed.id}/status`).set(auth(cashier))
+            .send({ status: 'CANCELLED', reason: 'PAYMENT_ISSUE' });
+        expect([rejected.status, cancelled.status]).toEqual([200, 200]);
+        await pushService.idle();
+
+        // Foi a loja: o dono do pedido e quem mudou, entao ninguem precisa saber.
+        expect(sent).not.toHaveBeenCalled();
     });
 
     it('recusa diz o motivo; OTHER usa a observacao', async () => {

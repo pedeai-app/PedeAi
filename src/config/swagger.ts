@@ -2347,6 +2347,7 @@ export const swaggerSpec = {
                         content: { "application/json": { schema: { type: "object", properties: { publicKey: { type: "string" } } } } },
                     },
                     "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Senha temporaria pendente ou chamada com token de API (token nao recebe avisos)", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "503": { description: "Push nao configurado neste servidor (sem as chaves VAPID)", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                 },
             },
@@ -2371,6 +2372,7 @@ export const swaggerSpec = {
                         content: { "application/json": { schema: { type: "object", properties: { endpoint: { type: "string" }, createdAt: { type: "string", format: "date-time" } } } } },
                     },
                     "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Senha temporaria pendente ou chamada com token de API (token nao recebe avisos)", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                     "503": { description: "Push nao configurado neste servidor", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                 },
@@ -2387,6 +2389,7 @@ export const swaggerSpec = {
                 responses: {
                     "204": { description: "Desativado" },
                     "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Senha temporaria pendente ou chamada com token de API (token nao recebe avisos)", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                 },
             },

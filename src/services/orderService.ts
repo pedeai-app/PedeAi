@@ -487,7 +487,7 @@ class OrderService {
         });
 
         // Depois do commit, como no checkout.
-        pushService.notifyStatusChanged({ order: changed, from: from!, reason, note, actorId });
+        pushService.notifyStatusChanged({ order: changed, from: from!, reason, note, actorId, byCustomer: ownerId !== undefined });
         return changed;
     }
 

@@ -13,7 +13,7 @@ export class PushSubscription extends Model {
     declare customerId: number;
 
     @BelongsTo(() => Customer, 'customerId')
-    customer!: Customer;
+    declare customer?: Customer;
 
     @Column({ type: DataType.TEXT, allowNull: false, unique: true })
     declare endpoint: string;

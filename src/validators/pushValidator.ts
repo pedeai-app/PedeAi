@@ -1,11 +1,11 @@
 import { body } from "express-validator";
-import { isAllowedPushEndpoint } from "../services/pushService";
+import { isAllowedPushEndpoint, MAX_ENDPOINT_LENGTH } from "../services/pushService";
 
 // Formato do PushSubscription.toJSON() do navegador: endpoint e as duas chaves em base64url.
 const endpoint = () => body("endpoint")
     .isString().withMessage("Informe o endereço da assinatura.")
     .bail()
-    .isLength({ max: 2048 }).withMessage("Endereço da assinatura longo demais.")
+    .isLength({ max: MAX_ENDPOINT_LENGTH }).withMessage("Endereço da assinatura longo demais.")
     .bail()
     .custom((value: string) => isAllowedPushEndpoint(value))
     .withMessage("Serviço de notificação não reconhecido.");

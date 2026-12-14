@@ -1,5 +1,5 @@
 import webpush from "web-push";
-import { Op, Transaction } from "sequelize";
+import { Op, Transaction, UniqueConstraintError } from "sequelize";
 import { sequelize } from "../config/database";
 import { PushSubscription } from "../models/PushSubscription";
 import { Customer } from "../models/Customer";
@@ -33,6 +33,11 @@ export const MAX_SUBSCRIPTIONS_PER_CUSTOMER = 10;
 // Aviso de pedido que chega depois de uma hora ja nao serve.
 const PUSH_TTL_SECONDS = 60 * 60;
 
+// Servico de push travado nao segura o socket nem o idle() dos testes.
+const PUSH_TIMEOUT_MS = 10_000;
+
+export const MAX_ENDPOINT_LENGTH = 2048;
+
 const CANCELLATION_REASON_TEXT: Record<CancellationReason, string> = {
     [CancellationReason.OUT_OF_STOCK]: "produto sem estoque",
     [CancellationReason.OUTSIDE_DELIVERY_AREA]: "endereço fora da área de entrega",
@@ -44,14 +49,31 @@ const CANCELLATION_REASON_TEXT: Record<CancellationReason, string> = {
 
 const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 
-export function isAllowedPushEndpoint(endpoint: string): boolean {
+// Devolve o endpoint na forma normalizada (url.href), ou null se nao for de um
+// servico de push conhecido. Espaco e caractere de controle sao recusados antes:
+// o new URL() os descarta, mas o url.parse() que o web-push usa no envio corta o
+// host neles, e "https://127.0.0.1\t.push.apple.com/" viraria POST em 127.0.0.1.
+export function normalizePushEndpoint(endpoint: string): string | null {
+    if (/[\s\x00-\x1f\x7f]/.test(endpoint)) {
+        return null;
+    }
     let url: URL;
     try {
         url = new URL(endpoint);
     } catch {
-        return false;
+        return null;
     }
-    return url.protocol === "https:" && url.port === "" && PUSH_SERVICE_HOSTS.some((host) => host.test(url.hostname));
+    const allowed = url.protocol === "https:"
+        && url.port === ""
+        && url.username === ""
+        && url.password === ""
+        && PUSH_SERVICE_HOSTS.some((host) => host.test(url.hostname))
+        && url.href.length <= MAX_ENDPOINT_LENGTH;
+    return allowed ? url.href : null;
+}
+
+export function isAllowedPushEndpoint(endpoint: string): boolean {
+    return normalizePushEndpoint(endpoint) !== null;
 }
 
 // O que o service worker do site mostra. `url` e o endereco do site aberto no toque;
@@ -75,6 +97,9 @@ export interface StatusChangeEvent {
     reason: CancellationReason | null;
     note: string | null;
     actorId: number;
+    // Veio da rota do proprio cliente (cancelar o pedido pendente). Nao da para
+    // deduzir de actorId === customerId: quem atende tambem compra com a mesma conta.
+    byCustomer: boolean;
 }
 
 interface VapidDetails {
@@ -127,7 +152,28 @@ class PushService {
     // Registra o dispositivo para o usuario logado. O mesmo navegador assinando de
     // novo (ou outra pessoa entrando nele) atualiza a linha: o endpoint e unico.
     async subscribe(customerId: number, input: SubscriptionInput, userAgent: string | null): Promise<PushSubscription> {
+        const endpoint = normalizePushEndpoint(input.endpoint);
+        if (!endpoint) {
+            throw new Error("Endpoint de push fora da lista; o validator deveria ter barrado.");
+        }
+        try {
+            return await this.saveSubscription(customerId, { ...input, endpoint }, userAgent);
+        } catch (error) {
+            // Duas pessoas assinando o mesmo navegador novo ao mesmo tempo: a segunda
+            // bate no UNIQUE do endpoint. Na nova tentativa ela acha a linha e atualiza.
+            if (error instanceof UniqueConstraintError) {
+                return this.saveSubscription(customerId, { ...input, endpoint }, userAgent);
+            }
+            throw error;
+        }
+    }
+
+    private saveSubscription(customerId: number, input: SubscriptionInput, userAgent: string | null): Promise<PushSubscription> {
         return sequelize.transaction(async (transaction) => {
+            // Trava o dono: duas assinaturas dele ao mesmo tempo passam uma de cada vez,
+            // e o corte dos mais antigos ve a linha da outra.
+            await Customer.findByPk(customerId, { attributes: ["id"], transaction, lock: Transaction.LOCK.UPDATE });
+
             const values = {
                 customerId,
                 p256dh: input.p256dh,
@@ -169,7 +215,10 @@ class PushService {
 
     // Desativa so o dispositivo informado, e so se for do proprio usuario.
     async unsubscribe(customerId: number, endpoint: string): Promise<void> {
-        await PushSubscription.destroy({ where: { customerId, endpoint } });
+        const normalized = normalizePushEndpoint(endpoint);
+        if (normalized) {
+            await PushSubscription.destroy({ where: { customerId, endpoint: normalized } });
+        }
     }
 
     // Chamado depois do commit do checkout.
@@ -189,9 +238,9 @@ class PushService {
     // do que acabou de fazer: o cliente que cancela avisa a loja, a loja que muda
     // avisa o cliente.
     notifyStatusChanged(event: StatusChangeEvent): void {
-        const { order, actorId } = event;
+        const { order, actorId, byCustomer } = event;
         this.dispatch(async () => {
-            if (actorId === order.customerId) {
+            if (byCustomer) {
                 if (order.status !== OrderStatus.CANCELLED) {
                     return;
                 }
@@ -205,6 +254,10 @@ class PushService {
                 return;
             }
 
+            // Atendente mexendo no pedido que fez com a propria conta: ja sabe.
+            if (actorId === order.customerId) {
+                return;
+            }
             await this.sendTo([order.customerId], {
                 title: `Pedido #${order.id}`,
                 body: customerMessage(event),
@@ -234,8 +287,9 @@ class PushService {
         this.inFlight.add(running);
     }
 
-    // Quem atende pedido agora: ativo, com MANAGE_ORDERS pelo papel ou como extra.
-    // Conferido a cada aviso, para quem perdeu o acesso deixar de receber.
+    // Quem atende pedido agora: ativo, sem senha temporaria pendente, com
+    // MANAGE_ORDERS pelo papel ou como extra. Conferido a cada aviso, para quem
+    // perdeu o acesso (ou teve a senha redefinida) deixar de receber.
     private async orderManagerIds(): Promise<number[]> {
         const roles = (Object.keys(ROLE_PERMISSIONS) as Role[])
             .filter((role) => ROLE_PERMISSIONS[role].includes(Permission.MANAGE_ORDERS));
@@ -246,6 +300,7 @@ class PushService {
         const managers = await Customer.findAll({
             where: {
                 status: CustomerStatus.ACTIVE,
+                temporaryPassword: false,
                 [Op.or]: [
                     { role: roles },
                     // Extra so vale para quem trabalha na loja (ver permissionService).
@@ -270,7 +325,7 @@ class PushService {
                 await this.sender(
                     { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
                     body,
-                    { TTL: PUSH_TTL_SECONDS, urgency: "high", vapidDetails: vapid },
+                    { TTL: PUSH_TTL_SECONDS, urgency: "high", timeout: PUSH_TIMEOUT_MS, vapidDetails: vapid },
                 );
             } catch (error) {
                 const status = statusCodeOf(error);
@@ -299,9 +354,11 @@ function customerMessage({ order, from, reason, note }: StatusChangeEvent): stri
                 : "Pedido entregue. Obrigado pela compra!";
         case OrderStatus.CANCELLED: {
             const verb = from === OrderStatus.PENDING ? "recusado" : "cancelado";
-            const why = reason === CancellationReason.OTHER && note
+            // Observacao so de pontuacao ("...") vira o texto padrao do motivo.
+            const typed = reason === CancellationReason.OTHER && note
                 ? note.slice(0, 120).replace(/[\s.!?]+$/, "")
-                : CANCELLATION_REASON_TEXT[reason ?? CancellationReason.OTHER];
+                : "";
+            const why = typed || CANCELLATION_REASON_TEXT[reason ?? CancellationReason.OTHER];
             return `Seu pedido foi ${verb}: ${why}.`;
         }
         default:
