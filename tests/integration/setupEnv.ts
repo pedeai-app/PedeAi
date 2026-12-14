@@ -11,6 +11,13 @@ process.env.DATABASE_URL = urlBancoTeste();
 // os limitadores sensiveis para a memoria e o teste do store nao veria a tabela.
 delete process.env.RATE_LIMIT_STORE;
 
+// Com as chaves VAPID exportadas, todo checkout e mudanca de status de qualquer
+// suite dispararia o push em segundo plano, correndo com o TRUNCATE entre testes.
+// So a suite do push liga, e ela espera os envios (pushService.idle()).
+delete process.env.VAPID_PUBLIC_KEY;
+delete process.env.VAPID_PRIVATE_KEY;
+delete process.env.VAPID_SUBJECT;
+
 // Espelha producao: a API roda atras do cloudflared e do Caddy. Sem isto, o teste
 // do rate limit por visitante nao teria como distinguir dois visitantes.
 process.env.TRUST_PROXY = process.env.TRUST_PROXY || '2';

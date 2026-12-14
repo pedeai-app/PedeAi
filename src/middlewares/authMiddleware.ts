@@ -93,9 +93,13 @@ export const authAllowingTemporaryPassword = authenticate({ allowTemporaryPasswo
 
 // Rotas que so a sessao do JWT usa, como a gestao de tokens: token de API recebe
 // 403, mesmo que o escopo um dia permita escrita. Vai depois do authMiddleware.
-export function rejectApiToken(req: Request, res: Response, next: NextFunction) {
-    if (req.user?.tokenScope) {
-        return res.status(403).json({ message: API_TOKEN_MANAGEMENT_DENIED });
-    }
-    next();
+export function rejectApiTokenWith(message: string) {
+    return (req: Request, res: Response, next: NextFunction) => {
+        if (req.user?.tokenScope) {
+            return res.status(403).json({ message });
+        }
+        next();
+    };
 }
+
+export const rejectApiToken = rejectApiTokenWith(API_TOKEN_MANAGEMENT_DENIED);
