@@ -15,7 +15,7 @@ import { AuditAction } from '../enum/AuditAction';
 import { toCents } from '../utils/money';
 
 // O estoque fica de fora: so muda pelo stockMovementService, com a movimentacao.
-const ALLOWED_FIELDS = ["name", "description", "price", "promotionalPrice", "minStock", "imageUrl", "active", "categoryId"] as const;
+const ALLOWED_FIELDS = ["name", "description", "price", "promotionalPrice", "promotionAtCounter", "minStock", "imageUrl", "active", "categoryId"] as const;
 
 // Motivo do ajuste quando o estoque e trocado pelo formulario do produto.
 export const PRODUCT_FORM_ADJUSTMENT_REASON = "Alterado no cadastro do produto.";
@@ -29,12 +29,18 @@ export class ProductInUseError extends Error {
 interface Prices {
     price: string;
     promotionalPrice: string | null;
+    promotionAtCounter: boolean;
 }
 
-// DECIMAL vem do pg como string e do corpo como numero ou texto: tudo em "25.90".
-function toPrices(price: number | string, promotionalPrice?: number | string | null): Prices {
+// DECIMAL vem do pg como string e do corpo como numero ou texto: tudo em "25.90". Sem
+// promocao, a escolha do balcao volta a falso: ela e da promocao, nao do produto.
+function toPrices(price: number | string, promotionalPrice?: number | string | null, atCounter = false): Prices {
     const format = (value: number | string) => toCents(Number(value)).toFixed(2);
-    return { price: format(price), promotionalPrice: promotionalPrice == null ? null : format(promotionalPrice) };
+    return {
+        price: format(price),
+        promotionalPrice: promotionalPrice == null ? null : format(promotionalPrice),
+        promotionAtCounter: promotionalPrice != null && atCounter,
+    };
 }
 
 function assertPromotionLowersPrice({ price, promotionalPrice }: Prices) {
@@ -62,19 +68,21 @@ class ProductService {
         description?: string;
         price: number;
         promotionalPrice?: number | null;
+        promotionAtCounter?: boolean;
         stock: number;
         minStock?: number;
         imageUrl?: string;
         active?: boolean;
         categoryId?: number;
     }, actorId: number) {
-        assertPromotionLowersPrice(toPrices(productData.price, productData.promotionalPrice));
+        const prices = toPrices(productData.price, productData.promotionalPrice, productData.promotionAtCounter);
+        assertPromotionLowersPrice(prices);
 
         // Nasce com zero e recebe o estoque informado como saldo inicial, para o
         // extrato comecar junto com o produto.
         return sequelize.transaction(async (transaction) => {
             const product = await Product.create(
-                { ...productData, stock: 0 },
+                { ...productData, ...prices, stock: 0 },
                 { fields: [...ALLOWED_FIELDS, "stock"], transaction },
             );
             if (productData.stock > 0) {
@@ -143,6 +151,7 @@ class ProductService {
             description?: string;
             price: number;
             promotionalPrice?: number | null;
+            promotionAtCounter?: boolean;
             stock: number;
             minStock?: number;
             imageUrl?: string;
@@ -159,10 +168,11 @@ class ProductService {
             }
 
             // O que nao veio no corpo continua como esta gravado.
-            const before = toPrices(product.price, product.promotionalPrice);
+            const before = toPrices(product.price, product.promotionalPrice, product.promotionAtCounter);
             const after = toPrices(
                 productData.price ?? product.price,
                 productData.promotionalPrice === undefined ? product.promotionalPrice : productData.promotionalPrice,
+                productData.promotionAtCounter ?? product.promotionAtCounter,
             );
             assertPromotionLowersPrice(after);
 
@@ -186,7 +196,7 @@ class ProductService {
                 );
             }
 
-            if (before.price !== after.price || before.promotionalPrice !== after.promotionalPrice) {
+            if (JSON.stringify(before) !== JSON.stringify(after)) {
                 await auditLogService.record({
                     action: AuditAction.PRODUCT_PRICE_CHANGED,
                     createdBy: actorId,
@@ -199,7 +209,7 @@ class ProductService {
             }
 
             return product.update(
-                photoChanged ? { ...productData, thumbnailUrl: null } : productData,
+                photoChanged ? { ...productData, ...after, thumbnailUrl: null } : { ...productData, ...after },
                 { fields: photoChanged ? [...ALLOWED_FIELDS, "thumbnailUrl"] : [...ALLOWED_FIELDS], transaction },
             );
         });

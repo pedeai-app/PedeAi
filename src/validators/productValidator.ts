@@ -24,6 +24,11 @@ const money = (chain: ValidationChain, label: string) =>
 const promotionalPrice = () =>
     money(body("promotionalPrice").optional({ values: "null" }), "O preço promocional");
 
+// strict: so true ou false de verdade, porque o service compara o valor.
+const promotionAtCounter = () =>
+    single(body("promotionAtCounter").optional(), "O campo da promoção no balcão deve ser um único valor.")
+        .isBoolean({ strict: true }).withMessage("O campo da promoção no balcão deve ser verdadeiro ou falso.");
+
 export const productIdValidator = [
     param("id")
         .isInt({ gt: 0 }).withMessage("O id deve ser um número inteiro válido."),
@@ -43,6 +48,8 @@ export const createProductValidator = [
     money(body("price").notEmpty().withMessage("O preço é obrigatório.").bail(), "O preço"),
 
     promotionalPrice(),
+
+    promotionAtCounter(),
 
     body("stock")
         .optional()
@@ -68,7 +75,7 @@ export const createProductValidator = [
 ];
 
 const UPDATE_FIELDS = [
-    "name", "description", "price", "promotionalPrice", "stock", "minStock", "imageUrl", "active", "categoryId",
+    "name", "description", "price", "promotionalPrice", "promotionAtCounter", "stock", "minStock", "imageUrl", "active", "categoryId",
 ] as const;
 
 export const updateProductValidator = [
@@ -87,6 +94,8 @@ export const updateProductValidator = [
     money(body("price").optional(), "O preço"),
 
     promotionalPrice(),
+
+    promotionAtCounter(),
 
     body("stock")
         .optional()

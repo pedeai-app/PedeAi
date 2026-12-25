@@ -7,6 +7,7 @@ import { Product } from "../../models/Product";
 import { UserPermission } from "../../models/UserPermission";
 import { CustomerStatus } from "../../enum/CustomerStatus";
 import { Role } from "../../enum/Role";
+import { counterPrices } from "../productPrice";
 
 class PosCatalogService {
 
@@ -19,7 +20,7 @@ class PosCatalogService {
         const [products, operators, paymentMethods, holidays] = await Promise.all([
             Product.scope("withCost").findAll({
                 where: { active: true },
-                attributes: ["id", "name", "price", "stock", "averageCost", "pdvCode"],
+                attributes: ["id", "name", "price", "promotionalPrice", "promotionAtCounter", "stock", "averageCost", "pdvCode"],
                 include: [{ model: Category, attributes: ["name"] }],
                 order: [["id", "ASC"]],
             }),
@@ -37,15 +38,19 @@ class PosCatalogService {
         });
 
         return {
-            products: products.map((product) => ({
-                id: product.id,
-                name: product.name,
-                code: product.pdvCode ?? null,
-                category: (product.get("category") as Category | null)?.name ?? null,
-                price: Number(product.price).toFixed(2),
-                averageCost: product.averageCost ?? null,
-                stock: product.stock,
-            })),
+            products: products.map((product) => {
+                const { price, regularPrice } = counterPrices(product);
+                return {
+                    id: product.id,
+                    name: product.name,
+                    code: product.pdvCode ?? null,
+                    category: (product.get("category") as Category | null)?.name ?? null,
+                    price: Number(price).toFixed(2),
+                    regularPrice: regularPrice === null ? null : Number(regularPrice).toFixed(2),
+                    averageCost: product.averageCost ?? null,
+                    stock: product.stock,
+                };
+            }),
             operators: operators.map((operator) => ({
                 id: operator.id,
                 name: operator.name,
