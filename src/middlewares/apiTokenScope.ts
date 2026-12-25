@@ -19,6 +19,7 @@ const READ_METHODS = ["GET", "HEAD"];
 
 export const API_TOKEN_SCOPE_DENIED = "Este token de API só pode consultar.";
 export const POS_TOKEN_DENIED = "O token do PDV só vale para a sincronização do PDV.";
+export const POS_PATH_DENIED = "Esta rota só aceita o token do PDV.";
 export const API_TOKEN_MANAGEMENT_DENIED = "Token de API não pode gerenciar tokens.";
 
 // O roteador do Express ignora maiusculas e a barra final: "/Delivery/Quote/" cai
@@ -62,7 +63,10 @@ export function scopeDeniedMessage(scope: ApiTokenScope, originalUrl: string): s
     if (isTokenManagement(normalizePath(originalUrl))) {
         return API_TOKEN_MANAGEMENT_DENIED;
     }
-    return scope === ApiTokenScope.POS_SYNC ? POS_TOKEN_DENIED : API_TOKEN_SCOPE_DENIED;
+    if (scope === ApiTokenScope.POS_SYNC) {
+        return POS_TOKEN_DENIED;
+    }
+    return isUnder(normalizePath(originalUrl), POS_PATH) ? POS_PATH_DENIED : API_TOKEN_SCOPE_DENIED;
 }
 
 function apiTokenCredential(req: Request): string | null {

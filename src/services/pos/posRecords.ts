@@ -79,6 +79,8 @@ const CLOCK_TOLERANCE_MS = 24 * 60 * 60 * 1000;
 
 const MAX_ITEMS = 500;
 const MAX_PAYMENTS = 20;
+// 100,00%, o teto do cadastro da forma de pagamento.
+const MAX_FEE_CENTS = 100_00;
 
 export const isUuid = (value: unknown): value is string => typeof value === "string" && UUID.test(value);
 
@@ -157,6 +159,9 @@ export function readCashClosing(fields: Fields): CashClosingRecord {
     if (cents(record.countedAmount) - cents(record.expectedAmount) !== cents(record.difference)) {
         throw new PosRecordError("A diferença não bate com o valor contado e o esperado.");
     }
+    if (cents(record.difference) !== 0 && record.differenceReason === null) {
+        throw new PosRecordError("Informe o motivo da diferença do caixa.");
+    }
     return record;
 }
 
@@ -185,6 +190,10 @@ function readSalePayment(value: unknown): SalePaymentRecord {
         receivedAmount: money(fields, "receivedAmount"),
         changeAmount: money(fields, "changeAmount"),
     };
+    if (cents(payment.feePercentage) > MAX_FEE_CENTS) fail("feePercentage");
+    if (payment.baseType !== PaymentBaseType.CASH && cents(payment.changeAmount) !== 0) {
+        throw new PosRecordError("Só pagamento em dinheiro tem troco.");
+    }
     const paid = cents(payment.amount);
     if (paid === 0 || cents(payment.receivedAmount) - cents(payment.changeAmount) !== paid) {
         throw new PosRecordError("O pagamento não bate com o valor recebido e o troco.");

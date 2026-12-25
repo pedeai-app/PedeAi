@@ -10,11 +10,13 @@ export const API_TOKEN_PREFIX = "pedeai_";
 export const POS_TOKEN_PREFIX = "pedeai_pos_";
 
 const API_TOKEN_PATTERN = /^pedeai_(pos_)?[A-Za-z0-9_-]{43}$/;
-const POS_TOKEN_PATTERN = /^pedeai_pos_[A-Za-z0-9_-]{43}$/;
+const READ_ONLY_TOKEN_PATTERN = /^pedeai_[A-Za-z0-9_-]{43}$/;
 
-// Malformado conta como leitura, o escopo que ja vale para qualquer rota publica.
+// O sorteio de um token de leitura pode comecar com "pos_": quem desempata e o tamanho.
+// Token do PDV cortado na copia continua sendo do PDV, para receber 401 e nao 403 de escopo.
 export function scopeFromCredential(credential: string): ApiTokenScope {
-    return POS_TOKEN_PATTERN.test(credential) ? ApiTokenScope.POS_SYNC : ApiTokenScope.READ_ONLY;
+    const isPos = credential.startsWith(POS_TOKEN_PREFIX) && !READ_ONLY_TOKEN_PATTERN.test(credential);
+    return isPos ? ApiTokenScope.POS_SYNC : ApiTokenScope.READ_ONLY;
 }
 
 export function tokenPrefixFor(scope: ApiTokenScope): string {

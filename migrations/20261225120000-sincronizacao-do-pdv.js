@@ -101,12 +101,18 @@ module.exports = {
         await query(`
             ALTER TABLE sessoes_caixa ADD CONSTRAINT sessoes_caixa_fundo CHECK ("fundoTroco" >= 0);
             ALTER TABLE movimentacoes_caixa ADD CONSTRAINT movimentacoes_caixa_valor CHECK (valor > 0);
+            ALTER TABLE fechamentos_caixa
+              ADD CONSTRAINT fechamentos_caixa_contado CHECK ("valorContado" >= 0),
+              ADD CONSTRAINT fechamentos_caixa_diferenca CHECK ("valorContado" - "valorEsperado" = diferenca),
+              ADD CONSTRAINT fechamentos_caixa_motivo CHECK (diferenca = 0 OR btrim(coalesce("motivoDiferenca", '')) <> '');
             ALTER TABLE vendas ADD CONSTRAINT vendas_valor CHECK ("valorTotal" >= 0);
             ALTER TABLE itens_venda
               ADD CONSTRAINT itens_venda_quantidade CHECK (quantidade > 0),
               ADD CONSTRAINT itens_venda_produto_unico UNIQUE ("vendaId", "produtoId");
             ALTER TABLE pagamentos_venda
-              ADD CONSTRAINT pagamentos_venda_valor CHECK (valor > 0 AND troco >= 0 AND "valorRecebido" - troco = valor);
+              ADD CONSTRAINT pagamentos_venda_valor CHECK (valor > 0 AND troco >= 0 AND "valorRecebido" - troco = valor),
+              ADD CONSTRAINT pagamentos_venda_troco_so_dinheiro CHECK (troco = 0 OR "tipoBase" = 'CASH'),
+              ADD CONSTRAINT pagamentos_venda_taxa CHECK ("taxaPercentual" BETWEEN 0 AND 100);
         `);
 
         await queryInterface.addColumn('movimentacoes_estoque', 'vendaId', reference(Sequelize.UUID, 'vendas', true));

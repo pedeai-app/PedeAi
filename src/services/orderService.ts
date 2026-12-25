@@ -464,7 +464,7 @@ class OrderService {
             }
 
             if (to === OrderStatus.CANCELLED) {
-                await this.restock(order.id, actorId, transaction);
+                await this.restock(order.id, actorId, origin, transaction);
             }
 
             order.status = to;
@@ -481,6 +481,7 @@ class OrderService {
                     userId: order.customerId,
                     createdBy: actorId,
                     details: { orderId: order.id, from, to, reason, note },
+                    origin,
                 },
                 transaction,
             );
@@ -501,7 +502,7 @@ class OrderService {
 
     // Devolve ao estoque o que o pedido baixou, com a movimentacao de cada produto.
     // Trava em ordem de id, a mesma em qualquer cancelamento.
-    private async restock(orderId: number, actorId: number, transaction: Transaction) {
+    private async restock(orderId: number, actorId: number, origin: Origin, transaction: Transaction) {
         const items = await OrderItem.findAll({
             where: { orderId },
             order: [["productId", "ASC"]],
@@ -515,7 +516,7 @@ class OrderService {
             }
             await stockMovementService.apply(
                 product,
-                { type: StockMovementType.ORDER_CANCELLED, quantity: item.quantity, orderId, createdBy: actorId },
+                { type: StockMovementType.ORDER_CANCELLED, quantity: item.quantity, orderId, createdBy: actorId, origin },
                 transaction,
             );
         }

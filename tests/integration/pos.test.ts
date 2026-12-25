@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import request from 'supertest';
 import app from '../../src/app';
+import { AuditLog } from '../../src/models/AuditLog';
 import { CashClosing } from '../../src/models/CashClosing';
 import { CashSession } from '../../src/models/CashSession';
 import { Customer } from '../../src/models/Customer';
@@ -191,12 +192,33 @@ describe('Sincronizacao do PDV (com banco)', () => {
             expect((await beer.reload()).stock).toBe(9);
         });
 
+        it('recusa troco fora do dinheiro e taxa acima de 100%', async () => {
+            const opened = session();
+            const id = opened.data.id;
+            const payment = sale(id).data.payments[0];
+            const paid = (changes: object) => sale(id, 2, { payments: [{ ...payment, ...changes }] });
+            const res = await sync(opened, paid({ baseType: 'PIX', receivedAmount: '20.00', changeAmount: '4.20' }), paid({ feePercentage: '100.01' }));
+
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'REJECTED', 'REJECTED']);
+            expect(res.body.results[1].message).toBe('Só pagamento em dinheiro tem troco.');
+            expect(res.body.results[2].message).toBe('Campo inválido: feePercentage.');
+        });
+
         it('o segundo fechamento da mesma sessao e recusado', async () => {
             const opened = session();
             const closing = () => ({ type: 'CASH_CLOSING', data: { id: randomUUID(), sessionId: opened.data.id, operatorId: cashier.id, occurredAt: AT, countedAmount: '100.00', expectedAmount: '100.00', difference: '0.00', differenceReason: null } });
             const res = await sync(opened, closing(), closing());
 
             expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'CREATED', 'REJECTED']);
+        });
+
+        it('fechamento com diferenca exige motivo', async () => {
+            const opened = session();
+            const closing = (differenceReason: string | null) => ({ type: 'CASH_CLOSING', data: { id: randomUUID(), sessionId: opened.data.id, operatorId: cashier.id, occurredAt: AT, countedAmount: '50.00', expectedAmount: '100.00', difference: '-50.00', differenceReason } });
+            const res = await sync(opened, closing(null), closing('Faltou troco'));
+
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'REJECTED', 'CREATED']);
+            expect(res.body.results[1].message).toBe('Informe o motivo da diferença do caixa.');
         });
 
         it('recusa o lote sem registros, grande demais ou sem id', async () => {
@@ -258,6 +280,9 @@ describe('Sincronizacao do PDV (com banco)', () => {
 
             expect(res.status).toBe(200);
             expect((await beer.reload()).stock).toBe(-4);
+            const returned = await StockMovement.findOne({ where: { orderId: order.id, type: 'ORDER_CANCELLED' } });
+            expect(returned!).toMatchObject({ createdBy: cashier.id, origin: 'PDV' });
+            expect((await AuditLog.findOne({ where: { action: 'ORDER_REJECTED' } }))!).toMatchObject({ createdBy: cashier.id, origin: 'PDV' });
         });
 
         it('quem nao pode atender pedidos recebe 403', async () => {
