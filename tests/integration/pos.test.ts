@@ -110,13 +110,28 @@ describe('Sincronizacao do PDV (com banco)', () => {
         expect(res.status).toBe(200);
         expect(res.headers['cache-control']).toBe('no-store');
         expect(res.body.products).toEqual([
-            { id: beer.id, name: 'Heineken', code: '789', category: null, price: '8.50', averageCost: '5.20', stock: 10 },
+            { id: beer.id, name: 'Heineken', code: '789', category: null, price: '8.50', regularPrice: null, averageCost: '5.20', stock: 10 },
         ]);
         expect(res.body.operators).toEqual([
             { id: cashier.id, name: cashier.name, role: 'CASHIER', pinHash: 'hash-do-pin', extraPermissions: ['VIEW_REPORTS'] },
         ]);
         expect(res.body.paymentMethods).toEqual([expect.objectContaining({ id: cash.id, baseType: 'CASH', feePercentage: '0.00' })]);
         expect(res.body.holidays).toEqual([]);
+    });
+
+    it('catalogo leva o preco promocional so quando a promocao vale no balcao', async () => {
+        await beer.update({ promotionalPrice: 6.9 });
+        const both = await createProduct({ price: 10, promotionalPrice: 8, promotionAtCounter: true });
+        // Promocao que deixou de ser desconto nao encarece o balcao.
+        const stale = await createProduct({ price: 7, promotionalPrice: 8, promotionAtCounter: true });
+
+        const { body } = await request(app).get('/pos/catalog').set(auth());
+
+        expect(body.products).toMatchObject([
+            { id: beer.id, price: '8.50', regularPrice: null },
+            { id: both.id, price: '8.00', regularPrice: '10.00' },
+            { id: stale.id, price: '7.00', regularPrice: null },
+        ]);
     });
 
     describe('recebimento', () => {

@@ -111,9 +111,47 @@ describe('Preco promocional do produto', () => {
             expect(logs[0].createdBy).not.toBeNull();
             expect(logs[0].details).toEqual({
                 productId: product.id,
-                before: { name: 'Heineken', price: '8.50', promotionalPrice: null },
-                after: { name: 'Heineken', price: '8.50', promotionalPrice: '6.90' },
+                before: { name: 'Heineken', price: '8.50', promotionalPrice: null, promotionAtCounter: false },
+                after: { name: 'Heineken', price: '8.50', promotionalPrice: '6.90', promotionAtCounter: false },
             });
+        });
+    });
+
+    describe('promocao no balcao', () => {
+        it('nasce desligada, liga na edicao com log e volta a desligar quando a promocao sai', async () => {
+            const auth = await adminAuth();
+            const created = await request(app).post('/products').set(auth)
+                .send({ name: 'Chopp IPA', price: 10, promotionalPrice: 8 });
+            const url = `/products/${created.body.id}`;
+            expect(created.body.promotionAtCounter).toBe(false);
+
+            const on = await request(app).put(url).set(auth).send({ promotionAtCounter: true });
+            expect(on.body).toMatchObject({ promotionalPrice: '8.00', promotionAtCounter: true });
+            const log = await AuditLog.findOne({ where: { action: 'PRODUCT_PRICE_CHANGED' } });
+            expect(log!.details).toMatchObject({ before: { promotionAtCounter: false }, after: { promotionAtCounter: true } });
+
+            // Sem a chave, a escolha fica; sem a promocao, nao sobra para a proxima.
+            await request(app).put(url).set(auth).send({ promotionalPrice: 7 }).expect(200);
+            expect((await Product.findByPk(created.body.id))!.promotionAtCounter).toBe(true);
+            await request(app).put(url).set(auth).send({ promotionalPrice: null }).expect(200);
+            expect((await Product.findByPk(created.body.id))!.promotionAtCounter).toBe(false);
+        });
+
+        it('cria ja valendo no balcao, e ignora a escolha sem promocao', async () => {
+            const auth = await adminAuth();
+            const create = (body: object) =>
+                request(app).post('/products').set(auth).send({ name: 'Chopp IPA', price: 10, promotionAtCounter: true, ...body });
+
+            expect((await create({ promotionalPrice: 8 })).body.promotionAtCounter).toBe(true);
+            expect((await create({})).body.promotionAtCounter).toBe(false);
+        });
+
+        it.each([['sim'], ['true'], [1], [null], [[true]]])('recusa valor invalido com 422: %p', async (promotionAtCounter) => {
+            const product = await createProduct();
+
+            const res = await request(app).put(`/products/${product.id}`).set(await adminAuth()).send({ promotionAtCounter });
+
+            expect(res.status).toBe(422);
         });
     });
 
@@ -199,7 +237,7 @@ describe('Preco promocional do produto', () => {
 
     it('importacao do PDV mantem a promocao que ainda e desconto e tira a que deixou de ser', async () => {
         const kept = await createProduct({ pdvCode: '1', price: 10, promotionalPrice: 5 });
-        const dropped = await createProduct({ pdvCode: '2', price: 10, promotionalPrice: 8 });
+        const dropped = await createProduct({ pdvCode: '2', price: 10, promotionalPrice: 8, promotionAtCounter: true });
         const csv = [
             'Código;Nome;Código de Barras;Categoria;Código do Produto;Valor de Custo;Valor de Venda;Estoque;Tipo;Pesável;Composição',
             '1;DIPLOKO MORANGO;SEM GTIN;DIPLOKO;1;1,52;9,00;10,00;00;Não;Não',
@@ -209,6 +247,6 @@ describe('Preco promocional do produto', () => {
         await productImportService.importProducts(readPdvCsv(Buffer.from(csv, 'latin1')), { dryRun: false });
 
         expect(await Product.findByPk(kept.id)).toMatchObject({ price: '9.00', promotionalPrice: '5.00' });
-        expect(await Product.findByPk(dropped.id)).toMatchObject({ price: '8.00', promotionalPrice: null });
+        expect(await Product.findByPk(dropped.id)).toMatchObject({ price: '8.00', promotionalPrice: null, promotionAtCounter: false });
     });
 });

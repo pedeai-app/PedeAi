@@ -23,6 +23,17 @@ export function currentPrice(product: Prices): number {
     return isOnSale(product) ? product.promotionalPrice! : product.price;
 }
 
+/**
+ * Quanto o balcao cobra hoje: o preco promocional so entra se a promocao vale la.
+ * `regularPrice` traz o preco normal quando ha desconto, para o PDV mostrar o "de"; sem
+ * desconto e nulo.
+ */
+export function counterPrices(product: Prices & Pick<Product, "promotionAtCounter">) {
+    return product.promotionAtCounter && isOnSale(product)
+        ? { price: product.promotionalPrice!, regularPrice: product.price }
+        : { price: product.price, regularPrice: null };
+}
+
 /** A mesma regra, em forma de filtro para a listagem. `col` usa o nome real da coluna. */
 export const ON_SALE_FILTER: WhereOptions = {
     promotionalPrice: { [Op.gt]: 0, [Op.lt]: col("Product.preco") },

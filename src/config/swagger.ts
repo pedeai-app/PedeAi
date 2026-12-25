@@ -461,6 +461,7 @@ export const swaggerSpec = {
                         example: "19.90",
                         description: "Preco no site enquanto durar a promocao, menor que `price`. Nulo = sem promocao. Carrinho e pedido ja cobram por ele.",
                     },
+                    promotionAtCounter: { type: "boolean", example: false, description: "Se a promocao vale tambem no balcao (PDV)" },
                     stock: { type: "integer", example: 50 },
                     minStock: {
                         type: "integer",
@@ -506,6 +507,11 @@ export const swaggerSpec = {
                         minimum: 0.01,
                         example: 19.9,
                         description: "Ate 2 casas decimais. Menor que `price` (senao 400). Null tira a promocao; sem a chave, fica como esta. Mudanca de preco na edicao grava PRODUCT_PRICE_CHANGED no log.",
+                    },
+                    promotionAtCounter: {
+                        type: "boolean",
+                        default: false,
+                        description: "Se a promocao vale tambem no balcao (PDV). Volta a false quando a promocao sai.",
                     },
                     stock: {
                         type: "integer",
@@ -2386,7 +2392,9 @@ export const swaggerSpec = {
                             properties: {
                                 products: { type: "array", items: { type: "object", properties: {
                                     id: { type: "integer" }, name: { type: "string" }, code: { type: "string", nullable: true },
-                                    category: { type: "string", nullable: true }, price: { type: "string", example: "7.90" },
+                                    category: { type: "string", nullable: true },
+                                    price: { type: "string", example: "7.90", description: "O que o balcao cobra hoje: o promocional, se a promocao vale la" },
+                                    regularPrice: { type: "string", nullable: true, example: "8.50", description: "Preco normal, so quando `price` e o promocional" },
                                     averageCost: { type: "string", nullable: true }, stock: { type: "integer" },
                                 } } },
                                 operators: { type: "array", items: { type: "object", properties: {

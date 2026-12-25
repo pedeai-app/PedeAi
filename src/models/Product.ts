@@ -37,7 +37,7 @@ export class Product extends Model {
     })
     declare price: number;
 
-    // So no site. Nulo = sem promocao. Quem decide o preco cobrado e o
+    // Vale no site e, com promotionAtCounter, no balcao. Nulo = sem promocao. Quem decide o preco cobrado e o
     // services/productPrice, nunca este campo direto.
     @Column({
         type: DataType.DECIMAL(10, 2),
@@ -45,6 +45,15 @@ export class Product extends Model {
         field: 'precoPromocional',
     })
     declare promotionalPrice?: number | null;
+
+    // Escolha da promocao atual: sem promocao, volta a falso.
+    @Default(false)
+    @Column({
+        type: DataType.BOOLEAN,
+        allowNull: false,
+        field: 'promocaoNoBalcao',
+    })
+    declare promotionAtCounter: boolean;
 
     @Default(0)
     @Column({

@@ -283,8 +283,9 @@ class ProductImportService {
             // O preco normal caiu ate a promocao: ela deixou de ser desconto e sai.
             if (current.promotionalPrice != null && !isOnSale(current)) {
                 current.promotionalPrice = null;
+                current.promotionAtCounter = false;
             }
-            const fields: Array<keyof Product> = ['price', 'promotionalPrice'];
+            const fields: Array<keyof Product> = ['price', 'promotionalPrice', 'promotionAtCounter'];
             if (fillCost) fields.push('averageCost');
             await current.save({ fields, transaction });
             report.updated += 1;

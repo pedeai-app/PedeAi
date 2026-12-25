@@ -24,7 +24,7 @@ function withCurrentPrices(cart: Cart) {
 
     return {
         ...json,
-        items: (json.items ?? []).map((item: any) => withCurrentPrice(item, item.product && currentPrice(item.product))),
+        items: (json.items ?? []).map((item: any) => withCurrentPrice(item, item.product ? currentPrice(item.product) : undefined)),
     };
 }
 
