@@ -1,4 +1,5 @@
 import { body, param } from 'express-validator';
+import { CREATABLE_SCOPES } from '../services/apiTokenService';
 import { MAX_ID } from './deliveryValidator';
 
 // Validade maxima de um token: um ano. Sem o campo, o token nao expira (so revogando).
@@ -16,6 +17,10 @@ export const createApiTokenValidator = [
         .isInt({ min: 1, max: MAX_EXPIRES_IN_DAYS })
         .withMessage(`A validade deve ser um número inteiro de dias entre 1 e ${MAX_EXPIRES_IN_DAYS}.`)
         .toInt(),
+    body('scope')
+        .optional()
+        .isString().withMessage('O escopo deve ser um único texto.').bail()
+        .isIn([...CREATABLE_SCOPES]).withMessage(`O escopo deve ser um de: ${CREATABLE_SCOPES.join(', ')}.`),
 ];
 
 export const apiTokenIdParamValidator = [

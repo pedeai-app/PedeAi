@@ -40,6 +40,8 @@ interface StatusChangeOptions {
     ownerId?: number;
     // Acao do log quando nao e a derivada da transicao.
     auditAction?: AuditAction;
+    // De onde veio a mudanca; sem ela, API.
+    origin?: Origin;
 }
 
 // Quem mudou, do jeito que o cliente ve: "voce" ou "a loja", sem nome de operador.
@@ -420,7 +422,7 @@ class OrderService {
     // sequencia e grava o historico e o log na mesma transacao. Cancelar devolve o
     // estoque e exige motivo.
     async changeStatus(orderId: number, input: StatusChangeInput, actorId: number, options: StatusChangeOptions = {}) {
-        const { requiredFrom, ownerId, auditAction } = options;
+        const { requiredFrom, ownerId, auditAction, origin = Origin.API } = options;
         const to = input.status;
         const reason = to === OrderStatus.CANCELLED ? input.reason ?? null : null;
         const note = input.note?.trim() || null;
@@ -469,7 +471,7 @@ class OrderService {
             await order.save({ transaction });
 
             await OrderStatusChange.create(
-                { orderId: order.id, fromStatus: from, toStatus: to, reason, note, createdBy: actorId, origin: Origin.API },
+                { orderId: order.id, fromStatus: from, toStatus: to, reason, note, createdBy: actorId, origin },
                 { transaction },
             );
 

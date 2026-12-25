@@ -106,6 +106,10 @@ no topo (padrão de `customerRoutes.ts`).
   `/api-tokens`. POST novo na allowlist só se não grava nada. `optionalAuth` aceita o
   token (é como o MCP cota frete); `authAllowingTemporaryPassword` recusa (**401**).
   Rota que só a sessão do JWT usa leva `rejectApiToken`.
+- **Token do PDV** (escopo `POS_SYNC`, prefixo `pedeai_pos_`): só alcança `/pos`, e `/pos` só
+  aceita ele (`requirePosToken`), porque o catálogo leva hash de PIN. O escopo sai do prefixo
+  (`scopeFromCredential`) e é conferido com o gravado. Em `/pos` quem age é o `operatorId` do
+  corpo, conferido no banco. Registro ruim em `/pos/sync` volta `REJECTED`, sem barrar o lote.
 - O id do dono vem **sempre** de `req.user!.id` — **nunca** aceitar `customerId` vindo do
   body ou da query. Toda operação de carrinho/pedido do cliente é escopada por ele.
 - Roles: `ADMIN`, `CUSTOMER` e `CASHIER` (enum na coluna `role` de `clientes`).
@@ -150,6 +154,7 @@ Aqui, só como aplicá-las nesta API:
   anterior e novo.
 - UUID: `type: DataType.UUID, defaultValue: DataType.UUIDV4`, aceitando o id enviado
   pelo PDV. Nessas tabelas, paginação ordena por `createdAt`, não por `id`.
+- Só a venda do balcão (`SALE`) pode deixar o estoque negativo; as outras saídas são recusadas.
 - `produtos.estoque` é saldo materializado: só muda na mesma transação que insere o
   `StockMovement` correspondente, com o `lock` já usado no checkout.
 - `Order.status` é a exceção à regra de status calculado (fluxo do pedido online).
