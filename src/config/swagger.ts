@@ -486,13 +486,14 @@ export const swaggerSpec = {
                 properties: {
                     name: { type: "string", minLength: 2, maxLength: 255, example: "X-Burger" },
                     description: { type: "string", example: "Hamburguer artesanal" },
-                    price: { type: "number", format: "float", minimum: 0, example: 25.9 },
+                    price: { type: "number", format: "float", minimum: 0.01, maximum: 99999999.99, description: "Ate 2 casas decimais", example: 25.9 },
                     promotionalPrice: {
                         type: "number",
                         format: "float",
                         nullable: true,
+                        minimum: 0.01,
                         example: 19.9,
-                        description: "Menor que `price` (senao 400). Null tira a promocao; sem a chave, fica como esta. Mudanca de preco na edicao grava PRODUCT_PRICE_CHANGED no log.",
+                        description: "Ate 2 casas decimais. Menor que `price` (senao 400). Null tira a promocao; sem a chave, fica como esta. Mudanca de preco na edicao grava PRODUCT_PRICE_CHANGED no log.",
                     },
                     stock: {
                         type: "integer",
@@ -1825,6 +1826,7 @@ export const swaggerSpec = {
                 },
                 responses: {
                     "200": { description: "Produto atualizado", content: { "application/json": { schema: { $ref: "#/components/schemas/Product" } } } },
+                    "400": { description: "Erro de negocio (ex: preco promocional que nao e menor que o normal, produto inexistente)", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },

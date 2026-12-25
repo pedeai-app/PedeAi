@@ -5,13 +5,14 @@ import { toCents } from "../utils/money";
 type Prices = Pick<Product, "price"> & Partial<Pick<Product, "promotionalPrice">>;
 
 /**
- * Se a promocao vale: ha preco promocional, e ele e menor que o normal.
+ * Se a promocao vale: ha preco promocional, maior que zero, e ele e menor que o normal.
  *
  * O cadastro ja recusa promocao que nao baixa o preco. A conferencia aqui cobre quem
  * mudou o preco por outro caminho: o cliente nunca paga mais por causa da promocao.
  */
 export function isOnSale({ price, promotionalPrice }: Prices): boolean {
-    return promotionalPrice != null && toCents(Number(promotionalPrice)) < toCents(Number(price));
+    const promotional = toCents(Number(promotionalPrice ?? 0));
+    return promotional > 0 && promotional < toCents(Number(price));
 }
 
 /**
@@ -24,5 +25,5 @@ export function currentPrice(product: Prices): number {
 
 /** A mesma regra, em forma de filtro para a listagem. `col` usa o nome real da coluna. */
 export const ON_SALE_FILTER: WhereOptions = {
-    promotionalPrice: { [Op.lt]: col("Product.preco") },
+    promotionalPrice: { [Op.gt]: 0, [Op.lt]: col("Product.preco") },
 };

@@ -53,12 +53,48 @@ describe('Preco promocional do produto', () => {
             expect(await Product.count()).toBe(0);
         });
 
-        it.each([[0], [-1], ['abc'], [''], [[1, 2]]])('recusa valor invalido com 422: %p', async (promotionalPrice) => {
+        it.each([[0], [-1], ['abc'], [''], [[1, 2]], [0.004], [1.005], [100000000]])('recusa valor invalido com 422: %p', async (promotionalPrice) => {
             const product = await createProduct();
 
             const res = await request(app).put(`/products/${product.id}`).set(await adminAuth()).send({ promotionalPrice });
 
             expect(res.status).toBe(422);
+        });
+
+        it.each([[1.005], [0.001], [100000000], [[1, 2]]])('recusa preco normal invalido com 422: %p', async (price) => {
+            const auth = await adminAuth();
+            const product = await createProduct({ price: 1 });
+
+            const created = await request(app).post('/products').set(auth).send({ name: 'Chopp IPA', price });
+            const updated = await request(app).put(`/products/${product.id}`).set(auth).send({ price });
+
+            expect([created.status, updated.status]).toEqual([422, 422]);
+            expect((await Product.findByPk(product.id))!.price).toBe('1.00');
+        });
+
+        it('recusa editar sem corpo com 422', async () => {
+            const product = await createProduct();
+
+            const res = await request(app).put(`/products/${product.id}`).set(await adminAuth());
+
+            expect(res.status).toBe(422);
+        });
+
+        it('grava no log a mudanca do preco normal e a promocao retirada', async () => {
+            const auth = await adminAuth();
+            const product = await createProduct({ name: 'Heineken', price: 8.5, promotionalPrice: 6.9 });
+            const url = `/products/${product.id}`;
+
+            await request(app).put(url).set(auth).send({ price: 9 }).expect(200);
+            await request(app).put(url).set(auth).send({ promotionalPrice: null }).expect(200);
+
+            const logs = await AuditLog.findAll({
+                where: { action: 'PRODUCT_PRICE_CHANGED' }, order: [['createdAt', 'ASC']],
+            });
+            expect(logs.map((log) => log.details)).toMatchObject([
+                { before: { price: '8.50', promotionalPrice: '6.90' }, after: { price: '9.00', promotionalPrice: '6.90' } },
+                { before: { price: '9.00', promotionalPrice: '6.90' }, after: { price: '9.00', promotionalPrice: null } },
+            ]);
         });
 
         it('grava o preco anterior e o novo no log, e so quando o preco muda', async () => {
@@ -85,6 +121,7 @@ describe('Preco promocional do produto', () => {
         const sale = await createProduct({ price: 10, promotionalPrice: 8 });
         await createProduct({ price: 10 });
         await createProduct({ price: 10, promotionalPrice: 10 });
+        await createProduct({ price: 10, promotionalPrice: 0 });
         await createProduct({ price: 10, promotionalPrice: 8, active: false });
 
         const res = await request(app).get('/products?onSale=true&available=true');
@@ -108,6 +145,32 @@ describe('Preco promocional do produto', () => {
             expect(order.status).toBe(201);
             expect(Number(order.body.totalAmount)).toBe(15);
             expect(await OrderItem.findOne()).toMatchObject({ unitPrice: '7.50', quantity: 2 });
+        });
+
+        it('adicionar de novo e mudar a quantidade seguem no preco da promocao', async () => {
+            const customer = await createCustomer();
+            const auth = { Authorization: `Bearer ${tokenFor(customer)}` };
+            const product = await createProduct({ price: 10 });
+            await createCartWith(customer, product);
+            await product.update({ promotionalPrice: 7.5 });
+
+            // O item entrou a 10: a troca de quantidade ja responde com o preco de hoje.
+            const { body: cart } = await request(app).get('/cart').set(auth);
+            const changed = await request(app).put(`/cart/item/${cart.items[0].id}`).set(auth).send({ quantity: 2 });
+            expect(changed.body).toMatchObject({ quantity: 2, unitPrice: '7.50', previousUnitPrice: '10.00' });
+
+            const again = await request(app).post('/cart/add').set(auth).send({ productId: product.id, quantity: 1 });
+            expect(again.body).toMatchObject({ quantity: 3, unitPrice: '7.50' });
+        });
+
+        it('promocao zerada direto no banco nao da o produto de graca', async () => {
+            const customer = await createCustomer();
+            await createCartWith(customer, await createProduct({ price: 6, promotionalPrice: 0 }));
+
+            const order = await request(app).post('/orders/checkout')
+                .set('Authorization', `Bearer ${tokenFor(customer)}`).send({ deliveryType: 'PICKUP' });
+
+            expect(Number(order.body.totalAmount)).toBe(6);
         });
 
         it('promocao que acaba com o item no carrinho volta ao preco normal e avisa', async () => {
