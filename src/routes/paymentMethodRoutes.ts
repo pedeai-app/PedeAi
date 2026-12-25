@@ -12,6 +12,10 @@ import { Permission } from '../enum/Permission';
 
 const router = Router();
 
+// Publica e antes do router.use: o carrinho lista as formas aceitas no site antes
+// do login. Devolve so id, nome e tipo.
+router.get('/online', paymentMethodController.listOnline);
+
 // Cadastro da gestao: ADMIN ou quem recebeu MANAGE_REGISTRATIONS. Toda alteracao
 // grava em logs_auditoria na mesma transacao.
 router.use(authMiddleware, requirePermission(Permission.MANAGE_REGISTRATIONS));

@@ -26,6 +26,7 @@ import { Origin } from "../enum/Origin";
 import auditLogService from "./auditLogService";
 import { canTransition, ORDER_STATUS_LABELS, OrderStatusError } from "./orderTransitions";
 import pushService from "./pushService";
+import paymentMethodService from "./paymentMethodService";
 
 export interface StatusChangeInput {
     status: OrderStatus;
@@ -83,6 +84,9 @@ export interface CheckoutInput {
     deliveryAddress?: DeliveryAddress;
     // Endereco salvo do proprio cliente; tem precedencia sobre deliveryAddress.
     addressId?: number;
+    paymentMethodId?: string | null;
+    // Troco para quanto; so em dinheiro.
+    changeFor?: number | null;
 }
 
 const PICKUP_ADDRESS = "Retirada na loja";
@@ -126,6 +130,9 @@ class OrderService {
         // estoque. O frete e sempre calculado aqui: valor vindo do cliente nao entra.
         // Carrinho vazio ou abaixo do minimo vai ser recusado de qualquer jeito: nem
         // gasta a cota do mapa. A conta valendo e refeita com lock dentro da transacao.
+        // Antes do mapa: forma invalida recusa o pedido sem gastar a cota.
+        const payment = await paymentMethodService.resolveForCheckout(input.paymentMethodId ?? null, input.changeFor ?? null);
+
         const deliveryConfig = deliveryType === DeliveryType.DELIVERY ? await deliveryService.getConfig() : null;
         const estimate = deliveryConfig?.active && address ? await this.cartSubtotal(customerId) : null;
         const worthMeasuring = estimate !== null && estimate >= deliveryConfig!.minOrderAmount;
@@ -217,6 +224,13 @@ class OrderService {
                 deliveryFee = deliveryFeeOrFail(deliveryService.price(deliveryConfig, productsSubtotal, route));
             }
 
+            const orderTotal = toCents(productsSubtotal + (deliveryFee ?? 0));
+            // Comparado com o total desta transacao, com o preco de agora. Frete a combinar
+            // nao entra: a loja confere o troco quando acertar o frete.
+            if (payment.changeFor !== null && payment.changeFor < orderTotal) {
+                throw new Error(`O troco deve ser para um valor igual ou maior que o total (${brl(orderTotal)}).`);
+            }
+
             const order = await Order.create(
                 {
                     customerId,
@@ -230,12 +244,17 @@ class OrderService {
                     productsSubtotal,
                     deliveryFee,
                     // Frete a combinar nao entra: o total fica so com os produtos ate a loja confirmar.
-                    totalAmount: toCents(productsSubtotal + (deliveryFee ?? 0)),
+                    totalAmount: orderTotal,
+                    paymentMethodId: payment.method?.id ?? null,
+                    paymentMethodName: payment.method?.name ?? null,
+                    paymentBaseType: payment.method?.baseType ?? null,
+                    changeFor: payment.changeFor,
                 },
                 {
                     fields: [
                         "customerId", "customerName", "deliveryAddress", "invoiceCpf", "status",
                         "deliveryType", "productsSubtotal", "deliveryFee", "totalAmount",
+                        "paymentMethodId", "paymentMethodName", "paymentBaseType", "changeFor",
                     ],
                     transaction,
                 }

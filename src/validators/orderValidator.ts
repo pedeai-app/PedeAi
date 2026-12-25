@@ -87,6 +87,17 @@ export const checkoutValidator = [
     body("deliveryAddress").custom(fitsAddressColumn).withMessage(ADDRESS_TOO_LONG),
     // Endereco salvo: tem precedencia sobre deliveryAddress.
     addressIdRule(),
+
+    // Se a forma vale para o site e se o troco cabe, quem confere e o service.
+    body("paymentMethodId")
+        .optional({ values: "null" })
+        .isUUID().withMessage("A forma de pagamento deve ser um id válido."),
+
+    body("changeFor")
+        .optional({ values: "null" })
+        .isFloat({ gt: 0, max: 99999999.99 }).withMessage("O troco deve ser um valor positivo.").bail()
+        .custom((value) => /^\d+(\.\d{1,2})?$/.test(String(value)))
+        .withMessage("O troco deve ter no máximo duas casas decimais."),
 ];
 
 export const listOrdersValidator = [

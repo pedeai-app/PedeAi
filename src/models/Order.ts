@@ -14,6 +14,8 @@ import { OrderItem } from './OrderItem';
 import { OrderStatusChange } from './OrderStatusChange';
 import { OrderStatus } from '../enum/OrderStatus';
 import { DeliveryType } from '../enum/DeliveryType';
+import { PaymentBaseType } from '../enum/PaymentMethod';
+import { PaymentMethod } from './PaymentMethod';
 
 @Table({
     tableName: 'pedidos',
@@ -96,6 +98,29 @@ export class Order extends Model {
         field: 'taxaEntrega',
     })
     declare deliveryFee: number | null;
+
+    // Forma de pagamento escolhida no site (issue #89). Nome e tipo sao copiados no
+    // fechamento: renomear a forma depois nao muda o pedido. Nulos em pedido antigo.
+    @ForeignKey(() => PaymentMethod)
+    @Column({ type: DataType.UUID, allowNull: true, field: 'formaPagamentoId' })
+    declare paymentMethodId: string | null;
+
+    @BelongsTo(() => PaymentMethod)
+    declare paymentMethod?: PaymentMethod;
+
+    @Column({ type: DataType.STRING(60), allowNull: true, field: 'nomeFormaPagamento' })
+    declare paymentMethodName: string | null;
+
+    @Column({
+        type: DataType.ENUM(...Object.values(PaymentBaseType)),
+        allowNull: true,
+        field: 'tipoFormaPagamento',
+    })
+    declare paymentBaseType: PaymentBaseType | null;
+
+    // Troco para quanto, so em dinheiro. Nulo = nao precisa de troco.
+    @Column({ type: DataType.DECIMAL(10, 2), allowNull: true, field: 'trocoPara' })
+    declare changeFor: number | null;
 
     @HasMany(() => OrderItem)
     declare items: OrderItem[];

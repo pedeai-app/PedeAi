@@ -1,7 +1,8 @@
-import { UniqueConstraintError, WhereOptions } from "sequelize";
+import { Op, UniqueConstraintError, WhereOptions } from "sequelize";
 import { sequelize } from "../config/database";
 import { PaymentMethod } from "../models/PaymentMethod";
 import { AuditAction } from "../enum/AuditAction";
+import { PaymentAvailability, PaymentBaseType } from "../enum/PaymentMethod";
 import { Origin } from "../enum/Origin";
 import { roundToTwoDecimals } from "../utils/roundDecimal";
 import auditLogService from "./auditLogService";
@@ -21,6 +22,17 @@ export interface PaymentMethodFilters {
 }
 
 const NOT_FOUND = "Forma de pagamento não encontrada.";
+
+// Formas que o site pode oferecer: ativas e disponiveis fora do balcao.
+const ONLINE_WHERE = {
+    active: true,
+    availableIn: { [Op.in]: [PaymentAvailability.ONLINE, PaymentAvailability.BOTH] },
+};
+
+export interface CheckoutPayment {
+    method: PaymentMethod | null;
+    changeFor: number | null;
+}
 
 // Copia so os campos conhecidos que vieram, para os ausentes ficarem no padrao
 // (create) ou como estao (update). A taxa entra ja arredondada em centesimos.
@@ -44,6 +56,40 @@ function toData(paymentMethod: PaymentMethod): PaymentMethodData {
 }
 
 class PaymentMethodService {
+
+    // Lista publica do carrinho: so o que o cliente precisa ver. Taxa e prazo de
+    // recebimento sao da gestao.
+    async listOnline() {
+        return PaymentMethod.findAll({
+            where: ONLINE_WHERE,
+            attributes: ["id", "name", "baseType"],
+            order: [["name", "ASC"], ["createdAt", "ASC"]],
+        });
+    }
+
+    // Confere a forma escolhida no checkout. Obrigatoria quando a loja tem alguma
+    // forma para o site; sem nenhuma cadastrada, o pedido segue sem (loja ainda
+    // configurando). O troco contra o total e conferido no checkout, que tem o total.
+    async resolveForCheckout(paymentMethodId: string | null, changeFor: number | null): Promise<CheckoutPayment> {
+        if (!paymentMethodId) {
+            if (await PaymentMethod.count({ where: ONLINE_WHERE }) > 0) {
+                throw new Error("Escolha a forma de pagamento.");
+            }
+            if (changeFor !== null) {
+                throw new Error("Troco só vale para pagamento em dinheiro.");
+            }
+            return { method: null, changeFor: null };
+        }
+
+        const method = await PaymentMethod.findOne({ where: { ...ONLINE_WHERE, id: paymentMethodId } });
+        if (!method) {
+            throw new Error("Forma de pagamento indisponível para pedido pelo site.");
+        }
+        if (changeFor !== null && method.baseType !== PaymentBaseType.CASH) {
+            throw new Error("Troco só vale para pagamento em dinheiro.");
+        }
+        return { method, changeFor: changeFor === null ? null : roundToTwoDecimals(changeFor) };
+    }
 
     async list(filters: PaymentMethodFilters = {}) {
         const where: WhereOptions = {};
