@@ -18,6 +18,7 @@ import { DeliveryType } from "../enum/DeliveryType";
 import { formatAddress } from "../utils/formatAddress";
 import addressService from "./addressService";
 import storeHoursService from "./storeHoursService";
+import { currentPrice } from "./productPrice";
 import { toCents } from "../utils/money";
 import { OrderStatusChange } from "../models/OrderStatusChange";
 import { CancellationReason } from "../enum/CancellationReason";
@@ -195,7 +196,7 @@ class OrderService {
                 }
 
                 // Preco de hoje, nao o de quando o item entrou no carrinho.
-                totalAmount += Number(product.price) * item.quantity;
+                totalAmount += Number(currentPrice(product)) * item.quantity;
                 stockUpdates.push({ product, quantity: item.quantity });
             }
 
@@ -259,7 +260,7 @@ class OrderService {
                     orderId: order.id,
                     productId: product.id,
                     quantity,
-                    unitPrice: product.price,
+                    unitPrice: currentPrice(product),
                     unitCost: product.averageCost ?? null,
                 })),
                 { fields: ["orderId", "productId", "quantity", "unitPrice", "unitCost"], transaction }
@@ -298,10 +299,10 @@ class OrderService {
         if (!items.length) return null;
 
         // get(): o campo `product!` da classe encobre o que o include carrega.
-        return toCents(items.reduce(
-            (sum, item) => sum + Number((item.get('product') as Product | undefined)?.price ?? 0) * item.quantity,
-            0,
-        ));
+        return toCents(items.reduce((sum, item) => {
+            const product = item.get('product') as Product | undefined;
+            return sum + (product ? Number(currentPrice(product)) : 0) * item.quantity;
+        }, 0));
     }
 
     async listOrders({ limit, offset }: PaginationParams, filters: OrderFilters = {}) {

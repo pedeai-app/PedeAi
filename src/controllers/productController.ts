@@ -48,6 +48,10 @@ function getProductFilters(query: Request["query"]): ProductFilters {
         filters.withoutImage = true;
     }
 
+    if (query.onSale === "true") {
+        filters.onSale = true;
+    }
+
     return filters;
 }
 

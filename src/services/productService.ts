@@ -4,14 +4,18 @@ import { Product } from '../models/Product';
 import { Category } from '../models/Category';
 import { PaginationParams } from '../utils/pagination';
 import { AVAILABLE_FILTER } from './productAvailability';
+import { ON_SALE_FILTER } from './productPrice';
+import auditLogService from './auditLogService';
 import productImageService from './productImageService';
 import { OrderItem } from '../models/OrderItem';
 import { StockMovement } from '../models/StockMovement';
 import { StockMovementType } from '../enum/StockMovementType';
 import stockMovementService from './stockMovementService';
+import { AuditAction } from '../enum/AuditAction';
+import { toCents } from '../utils/money';
 
 // O estoque fica de fora: so muda pelo stockMovementService, com a movimentacao.
-const ALLOWED_FIELDS = ["name", "description", "price", "minStock", "imageUrl", "active", "categoryId"] as const;
+const ALLOWED_FIELDS = ["name", "description", "price", "promotionalPrice", "minStock", "imageUrl", "active", "categoryId"] as const;
 
 // Motivo do ajuste quando o estoque e trocado pelo formulario do produto.
 export const PRODUCT_FORM_ADJUSTMENT_REASON = "Alterado no cadastro do produto.";
@@ -19,6 +23,23 @@ export const PRODUCT_FORM_ADJUSTMENT_REASON = "Alterado no cadastro do produto."
 export class ProductInUseError extends Error {
     constructor() {
         super("Este produto já tem pedidos ou movimentações de estoque e não pode ser excluído. Desative-o para tirá-lo da loja.");
+    }
+}
+
+interface Prices {
+    price: string;
+    promotionalPrice: string | null;
+}
+
+// DECIMAL vem do pg como string e do corpo como numero ou texto: tudo em "25.90".
+function toPrices(price: number | string, promotionalPrice?: number | string | null): Prices {
+    const format = (value: number | string) => toCents(Number(value)).toFixed(2);
+    return { price: format(price), promotionalPrice: promotionalPrice == null ? null : format(promotionalPrice) };
+}
+
+function assertPromotionLowersPrice({ price, promotionalPrice }: Prices) {
+    if (promotionalPrice !== null && Number(promotionalPrice) >= Number(price)) {
+        throw new Error("O preço promocional deve ser menor que o preço normal.");
     }
 }
 
@@ -30,6 +51,8 @@ export interface ProductFilters {
     available?: boolean;
     /** So produto sem foto: a lista de trabalho de quem fotografa o catalogo. */
     withoutImage?: boolean;
+    /** So o que esta em promocao. */
+    onSale?: boolean;
 }
 
 class ProductService {
@@ -38,12 +61,15 @@ class ProductService {
         name: string;
         description?: string;
         price: number;
+        promotionalPrice?: number | null;
         stock: number;
         minStock?: number;
         imageUrl?: string;
         active?: boolean;
         categoryId?: number;
     }, actorId: number) {
+        assertPromotionLowersPrice(toPrices(productData.price, productData.promotionalPrice));
+
         // Nasce com zero e recebe o estoque informado como saldo inicial, para o
         // extrato comecar junto com o produto.
         return sequelize.transaction(async (transaction) => {
@@ -84,6 +110,9 @@ class ProductService {
         if (filters.available) {
             conditions.push(AVAILABLE_FILTER);
         }
+        if (filters.onSale) {
+            conditions.push(ON_SALE_FILTER);
+        }
         if (filters.withoutImage) {
             conditions.push({ [Op.or]: [{ imageUrl: null }, { imageUrl: '' }] });
         }
@@ -113,6 +142,7 @@ class ProductService {
             name: string;
             description?: string;
             price: number;
+            promotionalPrice?: number | null;
             stock: number;
             minStock?: number;
             imageUrl?: string;
@@ -127,6 +157,14 @@ class ProductService {
             if (!product) {
                 throw new Error("Produto não encontrado.");
             }
+
+            // O que nao veio no corpo continua como esta gravado.
+            const before = toPrices(product.price, product.promotionalPrice);
+            const after = toPrices(
+                productData.price ?? product.price,
+                productData.promotionalPrice === undefined ? product.promotionalPrice : productData.promotionalPrice,
+            );
+            assertPromotionLowersPrice(after);
 
             // URL da foto trocada a mao: a miniatura era da foto anterior e mostraria a
             // imagem errada nas listas. Sai junto, e os arquivos antigos saem do bucket.
@@ -146,6 +184,18 @@ class ProductService {
                     },
                     transaction,
                 );
+            }
+
+            if (before.price !== after.price || before.promotionalPrice !== after.promotionalPrice) {
+                await auditLogService.record({
+                    action: AuditAction.PRODUCT_PRICE_CHANGED,
+                    createdBy: actorId,
+                    details: {
+                        productId: product.id,
+                        before: { name: product.name, ...before },
+                        after: { name: productData.name ?? product.name, ...after },
+                    },
+                }, transaction);
             }
 
             return product.update(

@@ -146,6 +146,21 @@ describe('Entrega no fechamento do pedido (com banco, mapa simulado)', () => {
         expect(geocode).toHaveBeenCalled();
     });
 
+    // O preco normal (R$ 40) passaria do minimo; o que o cliente paga (R$ 20), nao.
+    it('pedido minimo conta o preco da promocao, e a recusa nao consulta o mapa', async () => {
+        await configure();
+        const customer = await createCustomer();
+        await createCartWith(customer, await createProduct({ price: 20, promotionalPrice: 10 }), 2);
+
+        const res = await request(app).post('/orders/checkout')
+            .set('Authorization', `Bearer ${tokenFor(customer)}`).send({ deliveryType: 'DELIVERY', deliveryAddress });
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toContain('Faltam R$ 10,00');
+        expect(geocode).not.toHaveBeenCalled();
+        expect(distance).not.toHaveBeenCalled();
+    });
+
     it('confere o tamanho do endereco depois de tirar os espacos', async () => {
         await configure();
         const padding = ' '.repeat(60);

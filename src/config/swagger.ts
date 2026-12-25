@@ -454,7 +454,13 @@ export const swaggerSpec = {
                     id: { type: "integer", example: 1 },
                     name: { type: "string", example: "X-Burger" },
                     description: { type: "string", nullable: true, example: "Hamburguer artesanal" },
-                    price: { type: "string", example: "25.90" },
+                    price: { type: "string", example: "25.90", description: "Preco normal" },
+                    promotionalPrice: {
+                        type: "string",
+                        nullable: true,
+                        example: "19.90",
+                        description: "Preco no site enquanto durar a promocao, menor que `price`. Nulo = sem promocao. Carrinho e pedido ja cobram por ele.",
+                    },
                     stock: { type: "integer", example: 50 },
                     minStock: {
                         type: "integer",
@@ -492,7 +498,15 @@ export const swaggerSpec = {
                 properties: {
                     name: { type: "string", minLength: 2, maxLength: 255, example: "X-Burger" },
                     description: { type: "string", example: "Hamburguer artesanal" },
-                    price: { type: "number", format: "float", minimum: 0, example: 25.9 },
+                    price: { type: "number", format: "float", minimum: 0.01, maximum: 99999999.99, description: "Ate 2 casas decimais", example: 25.9 },
+                    promotionalPrice: {
+                        type: "number",
+                        format: "float",
+                        nullable: true,
+                        minimum: 0.01,
+                        example: 19.9,
+                        description: "Ate 2 casas decimais. Menor que `price` (senao 400). Null tira a promocao; sem a chave, fica como esta. Mudanca de preco na edicao grava PRODUCT_PRICE_CHANGED no log.",
+                    },
                     stock: {
                         type: "integer",
                         minimum: 0,
@@ -1769,6 +1783,12 @@ export const swaggerSpec = {
                         schema: { type: "string", enum: ["true"] },
                     },
                     {
+                        name: "onSale",
+                        in: "query",
+                        description: "So produtos em promocao (preco promocional menor que o normal).",
+                        schema: { type: "string", enum: ["true"] },
+                    },
+                    {
                         name: "withoutImage",
                         in: "query",
                         description: "So produtos sem foto. Usado pelo admin para saber o que falta fotografar.",
@@ -1819,6 +1839,7 @@ export const swaggerSpec = {
                 },
                 responses: {
                     "200": { description: "Produto atualizado", content: { "application/json": { schema: { $ref: "#/components/schemas/Product" } } } },
+                    "400": { description: "Erro de negocio (ex: preco promocional que nao e menor que o normal, produto inexistente)", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },

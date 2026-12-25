@@ -1,6 +1,7 @@
-import { body, param } from "express-validator";
+import { body, param, ValidationChain } from "express-validator";
 import { MAX_ID } from "./deliveryValidator";
-import { MAX_STOCK } from "../utils/stockLimits";
+import { MAX_PRICE, MAX_STOCK } from "../utils/stockLimits";
+import { single, someKnownField } from "./validationRules";
 
 // Teto do INTEGER do Postgres (o mesmo do id). Array recusado antes da regra: o
 // isInt confere item a item e deixaria [1, 2] chegar ao banco.
@@ -10,6 +11,18 @@ const minStock = () =>
         .not().isArray().withMessage("O estoque mínimo deve ser um único número.").bail()
         .isInt({ min: 0, max: MAX_ID }).withMessage("O estoque mínimo deve ser um número inteiro maior ou igual a zero.")
         .toInt();
+
+// Dinheiro no que a coluna DECIMAL(10,2) guarda. Mais casas o Postgres arredondaria por
+// conta propria: 0.004 viraria R$ 0,00 na venda, e o log diria um preco que nao foi gravado.
+const money = (chain: ValidationChain, label: string) =>
+    single(chain, `${label} deve ser um único número.`)
+        .isFloat({ min: 0.01, max: MAX_PRICE }).withMessage(`${label} deve ser um número maior que zero e até ${MAX_PRICE}.`).bail()
+        .isDecimal({ decimal_digits: "0,2" }).withMessage(`${label} pode ter no máximo 2 casas decimais.`);
+
+// Nulo tira a promocao. Se e menor que o preco normal, quem confere e o service: na
+// edicao o preco normal pode nao vir no corpo.
+const promotionalPrice = () =>
+    money(body("promotionalPrice").optional({ values: "null" }), "O preço promocional");
 
 export const productIdValidator = [
     param("id")
@@ -27,9 +40,9 @@ export const createProductValidator = [
         .trim()
         .isString().withMessage("A descrição deve ser um texto."),
 
-    body("price")
-        .notEmpty().withMessage("O preço é obrigatório.")
-        .isFloat({ gt: 0 }).withMessage("O preço deve ser um número maior que zero."),
+    money(body("price").notEmpty().withMessage("O preço é obrigatório.").bail(), "O preço"),
+
+    promotionalPrice(),
 
     body("stock")
         .optional()
@@ -54,7 +67,13 @@ export const createProductValidator = [
         .isInt({ min: 1 }).withMessage("A categoria deve ser um id válido."),
 ];
 
+const UPDATE_FIELDS = [
+    "name", "description", "price", "promotionalPrice", "stock", "minStock", "imageUrl", "active", "categoryId",
+] as const;
+
 export const updateProductValidator = [
+    someKnownField(UPDATE_FIELDS),
+
     body("name")
         .optional()
         .trim()
@@ -65,9 +84,9 @@ export const updateProductValidator = [
         .trim()
         .isString().withMessage("A descrição deve ser um texto."),
 
-    body("price")
-        .optional()
-        .isFloat({ gt: 0 }).withMessage("O preço deve ser um número maior que zero."),
+    money(body("price").optional(), "O preço"),
+
+    promotionalPrice(),
 
     body("stock")
         .optional()

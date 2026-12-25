@@ -37,6 +37,15 @@ export class Product extends Model {
     })
     declare price: number;
 
+    // So no site. Nulo = sem promocao. Quem decide o preco cobrado e o
+    // services/productPrice, nunca este campo direto.
+    @Column({
+        type: DataType.DECIMAL(10, 2),
+        allowNull: true,
+        field: 'precoPromocional',
+    })
+    declare promotionalPrice?: number | null;
+
     @Default(0)
     @Column({
         type: DataType.INTEGER,
