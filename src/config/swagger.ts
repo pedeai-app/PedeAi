@@ -6,6 +6,8 @@ const bearerAuth = [{ bearerAuth: [] }];
 // Itens de security sao alternativos: JWT ou token de API. Vale nas leituras que
 // passam pelo authMiddleware (o token READ_ONLY so faz GET/HEAD e a cotacao).
 const bearerOrApiToken = [{ bearerAuth: [] }, { apiTokenAuth: [] }];
+// So o token do PDV (escopo POS_SYNC) entra em /pos.
+const posToken = [{ posTokenAuth: [] }];
 const errorBody = { "application/json": { schema: { $ref: "#/components/schemas/Error" } } };
 
 // Catalogos usados nos schemas de papel e permissao (mesmos valores do codigo).
@@ -27,7 +29,9 @@ const PERMISSIONS = [
     "MANAGE_ORDERS",
 ];
 
-const STOCK_MOVEMENT_TYPES = ["INITIAL_BALANCE", "ORDER_PLACED", "ORDER_CANCELLED", "PURCHASE", "MANUAL_ADJUSTMENT", "PDV_IMPORT"];
+const STOCK_MOVEMENT_TYPES = ["INITIAL_BALANCE", "ORDER_PLACED", "ORDER_CANCELLED", "PURCHASE", "MANUAL_ADJUSTMENT", "PDV_IMPORT", "SALE"];
+
+const ORDER_STATUSES = ["PENDING", "CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"];
 
 const CANCELLATION_REASONS = ["OUT_OF_STOCK", "OUTSIDE_DELIVERY_AREA", "STORE_CLOSED", "PAYMENT_ISSUE", "CUSTOMER_REQUEST", "OTHER"];
 
@@ -70,6 +74,7 @@ export const swaggerSpec = {
         { name: "Relatorios", description: "Indicadores do painel de gestao" },
         { name: "Auditoria", description: "Consulta de logs_auditoria (ADMIN)" },
         { name: "Infra", description: "Saude da API" },
+        { name: "PDV", description: "Sincronizacao com o PDV do balcao, so com o token dele (POS_SYNC)" },
         { name: "Push", description: "Avisos do navegador (Web Push) de pedido novo e de mudanca de status" },
     ],
     components: {
@@ -90,6 +95,12 @@ export const swaggerSpec = {
                     "Revogado, expirado, inexistente ou de dono que deixou de ser ADMIN ativo " +
                     "responde 401 com a mesma mensagem. Nao vale em GET /auth/profile nem em " +
                     "/auth/change-password. Limite proprio de 300 requisicoes por 15 minutos.",
+            },
+            posTokenAuth: {
+                type: "http",
+                scheme: "bearer",
+                bearerFormat: "pedeai_pos_<43 caracteres base64url>",
+                description: "Token de API com escopo POS_SYNC, a credencial do PDV. So alcanca /pos; o resto responde 403.",
             },
         },
         parameters: {
@@ -332,9 +343,10 @@ export const swaggerSpec = {
                     productId: { type: "integer", example: 12 },
                     type: { type: "string", enum: STOCK_MOVEMENT_TYPES, example: "MANUAL_ADJUSTMENT" },
                     quantity: { type: "integer", description: "Com sinal: entrada positiva, saida negativa", example: -2 },
-                    balanceAfter: { type: "integer", description: "Estoque do produto depois desta movimentacao", example: 10 },
+                    balanceAfter: { type: "integer", description: "Estoque do produto depois desta movimentacao. Negativo so depois de venda no balcao sem saldo", example: 10 },
                     orderId: { type: "integer", nullable: true },
                     purchaseId: { type: "string", format: "uuid", nullable: true, description: "Na entrada PURCHASE" },
+                    saleId: { type: "string", format: "uuid", nullable: true, description: "Na saida SALE, a venda do balcao" },
                     reason: { type: "string", nullable: true, example: "Duas garrafas quebradas." },
                     createdBy: { type: "integer", nullable: true, description: "Nulo na importacao do PDV e no saldo inicial do extrato" },
                     origin: { type: "string", enum: ["API", "PDV"] },
@@ -549,7 +561,7 @@ export const swaggerSpec = {
                     id: { type: "integer", example: 1 },
                     name: { type: "string", maxLength: 60, example: "MCP Notebook" },
                     prefix: { type: "string", description: "Inicio visivel do token, para reconhecer na lista.", example: "pedeai_ab12cd" },
-                    scope: { type: "string", enum: ["READ_ONLY", "OPERATIONS_WRITE"], example: "READ_ONLY" },
+                    scope: { type: "string", enum: ["READ_ONLY", "OPERATIONS_WRITE", "POS_SYNC"], example: "READ_ONLY" },
                     expiresAt: { type: "string", format: "date-time", nullable: true },
                     lastUsedAt: { type: "string", format: "date-time", nullable: true, description: "Atualizado no maximo uma vez por minuto." },
                     revokedAt: { type: "string", format: "date-time", nullable: true },
@@ -563,6 +575,7 @@ export const swaggerSpec = {
                 properties: {
                     name: { type: "string", minLength: 1, maxLength: 60, example: "MCP Notebook" },
                     expiresInDays: { type: "integer", minimum: 1, maximum: 365, nullable: true, description: "Ausente: nao expira (so revogando)." },
+                    scope: { type: "string", enum: ["READ_ONLY", "POS_SYNC"], default: "READ_ONLY", description: "POS_SYNC: credencial do PDV, so para /pos." },
                 },
             },
             ApiTokenCreated: {
@@ -1202,7 +1215,7 @@ export const swaggerSpec = {
             },
             post: {
                 tags: ["Tokens de API"],
-                summary: "Cria um token READ_ONLY e devolve o token puro uma unica vez",
+                summary: "Cria um token READ_ONLY ou POS_SYNC e devolve o token puro uma unica vez",
                 description:
                     "Ate 10 tokens ativos por ADMIN. Grava API_TOKEN_CREATED em logs_auditoria na mesma " +
                     "transacao, sem o token nem o hash. So sessao de JWT; token de API recebe 403.",
@@ -2314,7 +2327,7 @@ export const swaggerSpec = {
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { description: "Sem REGISTER_PURCHASE" },
                     "404": { $ref: "#/components/responses/NotFound" },
-                    "409": { description: "A entrada levaria o estoque de um produto acima de 1.000.000, ou o estoque dele esta negativo e continuaria negativo" },
+                    "409": { description: "A entrada levaria o estoque de um produto acima de 1.000.000" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                     "429": { $ref: "#/components/responses/TooManyRequests" },
                 },
@@ -2333,6 +2346,159 @@ export const swaggerSpec = {
                     "404": { $ref: "#/components/responses/NotFound" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                     "429": { $ref: "#/components/responses/TooManyRequests" },
+                },
+            },
+        },
+        "/pos/catalog": {
+            get: {
+                tags: ["PDV"],
+                summary: "Cadastros ativos para o PDV vender sem internet",
+                description:
+                    "Produtos (com custo e saldo), operadores com PIN (com o hash), formas de pagamento e feriados. " +
+                    "O que nao vem esta inativo. Dinheiro e percentual em texto com duas casas.",
+                security: posToken,
+                responses: {
+                    "200": {
+                        description: "Cadastros",
+                        content: { "application/json": { schema: {
+                            type: "object",
+                            properties: {
+                                products: { type: "array", items: { type: "object", properties: {
+                                    id: { type: "integer" }, name: { type: "string" }, code: { type: "string", nullable: true },
+                                    category: { type: "string", nullable: true }, price: { type: "string", example: "7.90" },
+                                    averageCost: { type: "string", nullable: true }, stock: { type: "integer" },
+                                } } },
+                                operators: { type: "array", items: { type: "object", properties: {
+                                    id: { type: "integer" }, name: { type: "string" }, role: { type: "string", enum: ["ADMIN", "CASHIER"] },
+                                    pinHash: { type: "string" }, extraPermissions: { type: "array", items: { type: "string", enum: PERMISSIONS } },
+                                } } },
+                                paymentMethods: { type: "array", items: { type: "object", properties: {
+                                    id: { type: "string", format: "uuid" }, name: { type: "string" },
+                                    baseType: { type: "string", enum: PAYMENT_BASE_TYPES }, feePercentage: { type: "string", example: "1.99" },
+                                    settlementTerm: { type: "integer" }, settlementTermUnit: { type: "string", enum: SETTLEMENT_TERM_UNITS },
+                                    availableIn: { type: "string", enum: PAYMENT_AVAILABILITY },
+                                } } },
+                                holidays: { type: "array", items: { type: "object", properties: {
+                                    id: { type: "string", format: "uuid" }, date: { type: "string", format: "date" }, description: { type: "string" },
+                                } } },
+                            },
+                        } } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Nao e o token do PDV", content: errorBody },
+                    "429": { description: "Limite do token (300 por 15 minutos)", content: errorBody },
+                },
+            },
+        },
+        "/pos/sync": {
+            post: {
+                tags: ["PDV"],
+                summary: "Recebe caixa e vendas do balcao, na ordem do lote",
+                description:
+                    "Cada registro entra na sua transacao. Reenviar um id ja gravado responde EXISTING e nao duplica nada. " +
+                    "SALE baixa o estoque, que pode ficar negativo. Campos de data por tipo, alem de id, operatorId e occurredAt " +
+                    "(ISO em UTC): CASH_SESSION openingFloat; CASH_MOVEMENT sessionId, type (WITHDRAWAL, SUPPLY), amount, reason; " +
+                    "SALE sessionId, totalAmount, items (id, stockMovementId, productId, productName, quantity, unitPrice, unitCost) e " +
+                    "payments (id, paymentMethodId, methodName, baseType, feePercentage, amount, receivedAmount, changeAmount); " +
+                    "CASH_CLOSING sessionId, countedAmount, expectedAmount, difference, differenceReason.",
+                security: posToken,
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: {
+                        type: "object",
+                        required: ["records"],
+                        properties: {
+                            records: { type: "array", minItems: 1, maxItems: 50, items: {
+                                type: "object",
+                                required: ["type", "data"],
+                                properties: {
+                                    type: { type: "string", enum: ["CASH_SESSION", "CASH_MOVEMENT", "SALE", "CASH_CLOSING"] },
+                                    data: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
+                                },
+                            } },
+                        },
+                    } } },
+                },
+                responses: {
+                    "200": {
+                        description: "Um resultado por registro, na mesma ordem",
+                        content: { "application/json": { schema: {
+                            type: "object",
+                            properties: { results: { type: "array", items: { type: "object", properties: {
+                                id: { type: "string", format: "uuid" },
+                                status: { type: "string", enum: ["CREATED", "EXISTING", "REJECTED"] },
+                                message: { type: "string", description: "So no REJECTED" },
+                            } } } },
+                        } } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Nao e o token do PDV", content: errorBody },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { description: "Limite do token (300 por 15 minutos)", content: errorBody },
+                },
+            },
+        },
+        "/pos/orders": {
+            get: {
+                tags: ["PDV"],
+                summary: "Pedidos do site ainda abertos, o mais antigo primeiro (ate 100)",
+                security: posToken,
+                responses: {
+                    "200": {
+                        description: "Pedidos, com os proximos status possiveis",
+                        content: { "application/json": { schema: {
+                            type: "object",
+                            properties: { data: { type: "array", items: { type: "object", properties: {
+                                id: { type: "integer" }, status: { type: "string", enum: ORDER_STATUSES },
+                                nextStatuses: { type: "array", items: { type: "string", enum: ORDER_STATUSES } },
+                                deliveryType: { type: "string", enum: ["DELIVERY", "PICKUP"] },
+                                customerName: { type: "string" }, customerPhone: { type: "string", nullable: true },
+                                deliveryAddress: { type: "string" },
+                                deliveryFee: { type: "string", nullable: true, description: "Nulo: a combinar" },
+                                totalAmount: { type: "string", example: "85.40" }, createdAt: { type: "string", format: "date-time" },
+                                items: { type: "array", items: { type: "object", properties: {
+                                    name: { type: "string" }, quantity: { type: "integer" }, unitPrice: { type: "string" },
+                                } } },
+                            } } } },
+                        } } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Nao e o token do PDV", content: errorBody },
+                    "429": { description: "Limite do token (300 por 15 minutos)", content: errorBody },
+                },
+            },
+        },
+        "/pos/orders/{orderId}/status": {
+            patch: {
+                tags: ["PDV"],
+                summary: "Aceita, recusa ou avanca um pedido do site, em nome do operador do balcao",
+                description: "Mesmas regras de PATCH /orders/{orderId}/status. O operador precisa de MANAGE_ORDERS.",
+                security: posToken,
+                parameters: [{ name: "orderId", in: "path", required: true, schema: { type: "integer", minimum: 1 } }],
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: {
+                        type: "object",
+                        required: ["status", "operatorId"],
+                        properties: {
+                            status: { type: "string", enum: ORDER_STATUSES },
+                            operatorId: { type: "integer", minimum: 1 },
+                            reason: { type: "string", enum: CANCELLATION_REASONS, description: "Obrigatorio em CANCELLED" },
+                            note: { type: "string", maxLength: 500, nullable: true },
+                        },
+                    } } },
+                },
+                responses: {
+                    "200": {
+                        description: "Status novo",
+                        content: { "application/json": { schema: { type: "object", properties: { id: { type: "integer" }, status: { type: "string", enum: ORDER_STATUSES } } } } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Nao e o token do PDV, ou o operador nao pode atender pedidos", content: errorBody },
+                    "404": { description: "Pedido inexistente", content: errorBody },
+                    "409": { description: "O pedido nao pode passar para esse status", content: errorBody },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { description: "Limite do token (300 por 15 minutos)", content: errorBody },
                 },
             },
         },

@@ -205,18 +205,16 @@ describe('Compras (com banco)', () => {
         expect(balances.sort((a, b) => a - b)).toEqual([10, 20]);
     });
 
-    it('produto com estoque negativo que a entrada nao cobre: 409, nao 500', async () => {
+    it('produto com estoque negativo recebe a compra e continua negativo', async () => {
         const admin = await createAdmin();
         const product = await createProduct({ name: 'Gelo', stock: 0 });
         await Product.update({ stock: -5 }, { where: { id: product.id } });
 
         const res = await purchase(admin, { items: [{ productId: product.id, quantity: 2, unitCost: 1 }] });
 
-        expect(res.status).toBe(409);
-        expect(res.body.message).toBe(
-            'O estoque de "Gelo" está negativo (-5) e continuaria negativo com a entrada de 2; ajuste o estoque antes.',
-        );
-        expect(await Purchase.count()).toBe(0);
+        expect(res.status).toBe(201);
+        await product.reload();
+        expect(product.stock).toBe(-3);
     });
 
     it('recusa total acima da coluna e custo com sobra de casas decimais', async () => {

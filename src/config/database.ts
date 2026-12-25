@@ -20,6 +20,12 @@ import { PurchaseItem } from '../models/PurchaseItem';
 import { RateLimitCounter } from '../models/RateLimitCounter';
 import { StoreShift } from '../models/StoreShift';
 import { PushSubscription } from '../models/PushSubscription';
+import { CashSession } from '../models/CashSession';
+import { CashMovement } from '../models/CashMovement';
+import { CashClosing } from '../models/CashClosing';
+import { Sale } from '../models/Sale';
+import { SaleItem } from '../models/SaleItem';
+import { SalePayment } from '../models/SalePayment';
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -30,5 +36,5 @@ if (!databaseUrl) {
 export const sequelize = new Sequelize(databaseUrl, {
     dialect: 'postgres',
     logging: false,
-    models: [Customer, Product, Cart, CartItem, Order, OrderItem, Category, UserPermission, AuditLog, DeliveryConfig, CustomerAddress, PaymentMethod, Holiday, ApiToken, OrderStatusChange, RateLimitCounter, StoreShift, StockMovement, Purchase, PurchaseItem, PushSubscription],
+    models: [Customer, Product, Cart, CartItem, Order, OrderItem, Category, UserPermission, AuditLog, DeliveryConfig, CustomerAddress, PaymentMethod, Holiday, ApiToken, OrderStatusChange, RateLimitCounter, StoreShift, StockMovement, Purchase, PurchaseItem, PushSubscription, CashSession, CashMovement, CashClosing, Sale, SaleItem, SalePayment],
 });

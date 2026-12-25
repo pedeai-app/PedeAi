@@ -3,6 +3,7 @@ import { Customer } from './Customer';
 import { Order } from './Order';
 import { Product } from './Product';
 import { Purchase } from './Purchase';
+import { Sale } from './Sale';
 import { Origin } from '../enum/Origin';
 import { StockMovementType } from '../enum/StockMovementType';
 
@@ -39,6 +40,10 @@ export class StockMovement extends Model {
     @ForeignKey(() => Purchase)
     @Column({ type: DataType.UUID, allowNull: true, field: 'compraId' })
     declare purchaseId: string | null;
+
+    @ForeignKey(() => Sale)
+    @Column({ type: DataType.UUID, allowNull: true, field: 'vendaId' })
+    declare saleId: string | null;
 
     // Obrigatorio no ajuste manual.
     @Column({ type: DataType.STRING(500), allowNull: true, field: 'motivo' })

@@ -37,6 +37,7 @@ class ApiTokenController {
             const created = await apiTokenService.create(req.user!.id, {
                 name: req.body.name,
                 expiresInDays: req.body.expiresInDays ?? null,
+                scope: req.body.scope,
             });
             res.set('Cache-Control', 'no-store');
             return res.status(201).json(created);
