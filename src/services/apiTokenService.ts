@@ -11,10 +11,11 @@ import auditLogService from './auditLogService';
 import { Session } from './sessionService';
 import { PaginationParams } from '../utils/pagination';
 import {
-    API_TOKEN_PREFIX,
-    VISIBLE_PREFIX_LENGTH,
+    VISIBLE_RANDOM_LENGTH,
     hashApiToken,
     isWellFormedApiToken,
+    scopeFromCredential,
+    tokenPrefixFor,
 } from '../utils/apiTokenFormat';
 
 // Tokens ativos por admin: o bastante para um por maquina, sem virar estoque de
@@ -29,9 +30,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 const CREATE_FIELDS = ['userId', 'name', 'prefix', 'tokenHash', 'scope', 'expiresAt'] as const;
 
+// O que um ADMIN pode criar; escrita geral (OPERATIONS_WRITE) ainda nao tem regra.
+export const CREATABLE_SCOPES = [ApiTokenScope.READ_ONLY, ApiTokenScope.POS_SYNC] as const;
+export type CreatableScope = (typeof CREATABLE_SCOPES)[number];
+
 export interface ApiTokenInput {
     name: string;
     expiresInDays?: number | null;
+    scope?: CreatableScope;
 }
 
 export interface ApiTokenView {
@@ -110,9 +116,9 @@ class ApiTokenService {
             attributes: ['id', 'userId', 'scope', 'expiresAt', 'lastUsedAt', 'revokedAt'],
         });
 
-        // So READ_ONLY existe nesta fase: um escopo que o servidor ainda nao sabe
-        // impor fica de fora, em vez de passar sem regra.
-        if (!apiToken || !isActive(apiToken, now) || apiToken.scope !== ApiTokenScope.READ_ONLY) {
+        // O escopo gravado tem de ser o do prefixo, que ja decidiu quais rotas o token
+        // alcanca. Um escopo sem regra (OPERATIONS_WRITE) nunca bate e fica de fora.
+        if (!apiToken || !isActive(apiToken, now) || apiToken.scope !== scopeFromCredential(token)) {
             return null;
         }
 
@@ -177,7 +183,9 @@ class ApiTokenService {
     // Devolve o token puro junto da visao publica. E a unica vez que ele existe
     // fora da memoria de quem pediu.
     async create(ownerId: number, input: ApiTokenInput): Promise<ApiTokenView & { token: string }> {
-        const token = API_TOKEN_PREFIX + randomBytes(32).toString('base64url');
+        const scope = input.scope ?? ApiTokenScope.READ_ONLY;
+        const prefix = tokenPrefixFor(scope);
+        const token = prefix + randomBytes(32).toString('base64url');
         const now = new Date();
         const expiresAt = input.expiresInDays ? new Date(now.getTime() + input.expiresInDays * DAY_MS) : null;
 
@@ -199,14 +207,14 @@ class ApiTokenService {
                 throw new ApiTokenLimitError();
             }
 
-            // So os campos conhecidos; dono e escopo vem do servidor, nunca do corpo.
+            // So os campos conhecidos; o dono vem da sessao, e o escopo, da lista fechada.
             const apiToken = await ApiToken.create(
                 {
                     name: input.name,
                     expiresAt,
-                    prefix: token.slice(0, VISIBLE_PREFIX_LENGTH),
+                    prefix: token.slice(0, prefix.length + VISIBLE_RANDOM_LENGTH),
                     tokenHash: hashApiToken(token),
-                    scope: ApiTokenScope.READ_ONLY,
+                    scope,
                     userId: ownerId,
                 },
                 { transaction, fields: [...CREATE_FIELDS] },

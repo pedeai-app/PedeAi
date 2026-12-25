@@ -24,6 +24,7 @@ import storeHoursRoutes from './routes/storeHoursRoutes';
 import stockMovementRoutes from './routes/stockMovementRoutes';
 import purchaseRoutes from './routes/purchaseRoutes';
 import pushRoutes from './routes/pushRoutes';
+import posRoutes from './routes/posRoutes';
 import { notFoundHandler, errorHandler } from "./middlewares/errorHandler";
 
 const app = express();
@@ -52,6 +53,8 @@ if (process.env.NODE_ENV !== "production") {
 
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN || "*" }));
+// O lote de vendas do PDV passa dos 100 KB padrao quando a loja fica horas sem internet.
+app.use('/pos', express.json({ limit: '1mb' }));
 app.use(express.json());
 app.use(apiLimiter);
 // Token de API (`pedeai_...`): limite proprio e escopo de leitura imposto aqui,
@@ -76,6 +79,7 @@ app.use('/store-hours', storeHoursRoutes);
 app.use('/stock-movements', stockMovementRoutes);
 app.use('/purchases', purchaseRoutes);
 app.use('/push', pushRoutes);
+app.use('/pos', posRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

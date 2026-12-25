@@ -8,6 +8,8 @@ import {
     hashApiToken,
     isApiTokenCredential,
     isWellFormedApiToken,
+    POS_TOKEN_PREFIX,
+    scopeFromCredential,
 } from '../src/utils/apiTokenFormat';
 
 // Token com o formato certo (43 caracteres base64url depois do prefixo).
@@ -64,6 +66,14 @@ describe('Token de API (sem banco)', () => {
             expect(findOne).not.toHaveBeenCalled();
         });
 
+        it.each([42, 44, 10])('token do PDV com %i caracteres depois do prefixo responde 401 em /pos', async (length) => {
+            const res = await request(app).get('/pos/catalog').set('Authorization', `Bearer ${POS_TOKEN_PREFIX}${'a'.repeat(length)}`);
+
+            expect(res.status).toBe(401);
+            expect(res.body).toEqual({ message: 'Token inválido' });
+            expect(findOne).not.toHaveBeenCalled();
+        });
+
         it('nao vale nas rotas de senha temporaria', async () => {
             const res = await request(app).get('/auth/profile').set('Authorization', `Bearer ${WELL_FORMED}`);
 
@@ -90,6 +100,18 @@ describe('Token de API (sem banco)', () => {
 
             expect(res.status).toBe(403);
             expect(findOne).not.toHaveBeenCalled();
+        });
+
+        it('em /pos o token de leitura ouve que a rota e do PDV', async () => {
+            const res = await request(app).get('/pos/catalog').set('Authorization', `Bearer ${WELL_FORMED}`);
+
+            expect(res.status).toBe(403);
+            expect(res.body).toEqual({ message: 'Esta rota só aceita o token do PDV.' });
+        });
+
+        it('token de leitura sorteado com "pos_" no comeco continua de leitura', () => {
+            expect(scopeFromCredential(`pedeai_pos_${'a'.repeat(39)}`)).toBe(ApiTokenScope.READ_ONLY);
+            expect(scopeFromCredential(`pedeai_pos_${'a'.repeat(43)}`)).toBe(ApiTokenScope.POS_SYNC);
         });
 
         it('so libera leitura e a cotacao de frete', () => {

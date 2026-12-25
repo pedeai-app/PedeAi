@@ -88,11 +88,11 @@ describe('Tokens de API (com banco)', () => {
             expect(list.body.data.map((t: { id: number }) => t.id)).toEqual([mine.id]);
         });
 
-        it('nao deixa o corpo escolher dono, escopo nem hash', async () => {
+        it('nao deixa o corpo escolher dono nem hash', async () => {
             const other = await createAdmin();
 
             const res = await createToken({
-                name: 'MCP', userId: other.id, scope: 'OPERATIONS_WRITE', tokenHash: 'x'.repeat(64), id: 999,
+                name: 'MCP', userId: other.id, tokenHash: 'x'.repeat(64), id: 999,
             });
 
             expect(res.status).toBe(201);

@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken";
 import { JWT_SECRET } from "../config/auth";
 import sessionService, { Session, TokenPayload } from "../services/sessionService";
 import apiTokenService from "../services/apiTokenService";
+import { ApiTokenScope } from "../enum/ApiTokenScope";
 import { isApiTokenCredential, readCredential } from "../utils/apiTokenFormat";
 import { API_TOKEN_MANAGEMENT_DENIED, isAllowedForScope, scopeDeniedMessage } from "./apiTokenScope";
 
@@ -50,7 +51,7 @@ function authenticate({ allowTemporaryPassword, allowApiToken }: AuthOptions) {
             // O restrictApiTokenScope do app ja barrou pelo header; aqui confere com o
             // escopo gravado no token, para a regra valer mesmo numa rota montada antes dele.
             if (!isAllowedForScope(session.tokenScope, req.method, req.originalUrl)) {
-                return res.status(403).json({ message: scopeDeniedMessage(req.originalUrl) });
+                return res.status(403).json({ message: scopeDeniedMessage(session.tokenScope, req.originalUrl) });
             }
 
             req.user = session;
@@ -100,6 +101,15 @@ export function rejectApiTokenWith(message: string) {
         }
         next();
     };
+}
+
+// Rotas do PDV: so o token dele. A sessao de JWT tambem fica de fora, porque o
+// catalogo leva o hash dos PINs. Vai depois do authMiddleware.
+export function requirePosToken(req: Request, res: Response, next: NextFunction) {
+    if (req.user?.tokenScope !== ApiTokenScope.POS_SYNC) {
+        return res.status(403).json({ message: "Acesso negado" });
+    }
+    next();
 }
 
 export const rejectApiToken = rejectApiTokenWith(API_TOKEN_MANAGEMENT_DENIED);

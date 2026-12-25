@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import rateLimit from "express-rate-limit";
 import { ApiTokenScope } from "../enum/ApiTokenScope";
-import { hashApiToken, isApiTokenCredential, readCredential } from "../utils/apiTokenFormat";
+import { hashApiToken, isApiTokenCredential, readCredential, scopeFromCredential } from "../utils/apiTokenFormat";
 import { persistentStore } from "./postgresRateLimitStore";
 
 // Escopo READ_ONLY (ADR-0003): so leitura. POST entra apenas se estiver aqui, e
@@ -11,9 +11,15 @@ export const READ_ONLY_POST_ALLOWLIST: readonly string[] = ["/delivery/quote"];
 // Token nao gerencia token, em escopo nenhum: quem vaza um nao cria outro.
 const TOKEN_MANAGEMENT_PATH = "/api-tokens";
 
+// Rotas do PDV: levam hash de PIN e gravam venda. So o token do PDV entra, e ele nao
+// alcanca mais nada.
+const POS_PATH = "/pos";
+
 const READ_METHODS = ["GET", "HEAD"];
 
 export const API_TOKEN_SCOPE_DENIED = "Este token de API só pode consultar.";
+export const POS_TOKEN_DENIED = "O token do PDV só vale para a sincronização do PDV.";
+export const POS_PATH_DENIED = "Esta rota só aceita o token do PDV.";
 export const API_TOKEN_MANAGEMENT_DENIED = "Token de API não pode gerenciar tokens.";
 
 // O roteador do Express ignora maiusculas e a barra final: "/Delivery/Quote/" cai
@@ -23,8 +29,10 @@ function normalizePath(originalUrl: string): string {
     return path.toLowerCase().replace(/\/+$/, "") || "/";
 }
 
+const isUnder = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
+
 function isTokenManagement(path: string): boolean {
-    return path === TOKEN_MANAGEMENT_PATH || path.startsWith(`${TOKEN_MANAGEMENT_PATH}/`);
+    return isUnder(path, TOKEN_MANAGEMENT_PATH);
 }
 
 export function isAllowedForScope(scope: ApiTokenScope, method: string, originalUrl: string): boolean {
@@ -33,8 +41,14 @@ export function isAllowedForScope(scope: ApiTokenScope, method: string, original
     if (isTokenManagement(path)) {
         return false;
     }
-    // Escrita ainda nao tem regra: nega tudo. A autenticacao ja recusa escopo que
-    // nao e READ_ONLY; isto e so para a regra nao abrir sozinha quando ele chegar.
+    if (scope === ApiTokenScope.POS_SYNC) {
+        return isUnder(path, POS_PATH);
+    }
+    if (isUnder(path, POS_PATH)) {
+        return false;
+    }
+    // Escrita ainda nao tem regra: nega tudo. A autenticacao ja recusa esse escopo;
+    // isto e so para a regra nao abrir sozinha quando ele chegar.
     if (scope !== ApiTokenScope.READ_ONLY) {
         return false;
     }
@@ -45,8 +59,14 @@ export function isAllowedForScope(scope: ApiTokenScope, method: string, original
 }
 
 // Mensagem do 403 de escopo: em /api-tokens o motivo e a gestao de token, nao a escrita.
-export function scopeDeniedMessage(originalUrl: string): string {
-    return isTokenManagement(normalizePath(originalUrl)) ? API_TOKEN_MANAGEMENT_DENIED : API_TOKEN_SCOPE_DENIED;
+export function scopeDeniedMessage(scope: ApiTokenScope, originalUrl: string): string {
+    if (isTokenManagement(normalizePath(originalUrl))) {
+        return API_TOKEN_MANAGEMENT_DENIED;
+    }
+    if (scope === ApiTokenScope.POS_SYNC) {
+        return POS_TOKEN_DENIED;
+    }
+    return isUnder(normalizePath(originalUrl), POS_PATH) ? POS_PATH_DENIED : API_TOKEN_SCOPE_DENIED;
 }
 
 function apiTokenCredential(req: Request): string | null {
@@ -56,13 +76,16 @@ function apiTokenCredential(req: Request): string | null {
 
 // Ponto central do escopo, montado no app antes de todas as rotas. Olha so o
 // header, sem banco: qualquer requisicao com credencial `pedeai_` (valida ou nao)
-// fica restrita a leitura, inclusive em rota publica que nao autentica (login,
+// fica restrita ao escopo do prefixo, inclusive em rota publica que nao autentica (login,
 // cadastro) e em rota com optionalAuth. Nenhuma rota precisa lembrar de chamar
-// isto. Como so existe READ_ONLY, a regra e a dele; o authMiddleware confere de
-// novo com o escopo gravado no token.
+// isto. O authMiddleware confere de novo com o escopo gravado no token.
 export function restrictApiTokenScope(req: Request, res: Response, next: NextFunction) {
-    if (apiTokenCredential(req) && !isAllowedForScope(ApiTokenScope.READ_ONLY, req.method, req.originalUrl)) {
-        return res.status(403).json({ message: scopeDeniedMessage(req.originalUrl) });
+    const credential = apiTokenCredential(req);
+    if (credential) {
+        const scope = scopeFromCredential(credential);
+        if (!isAllowedForScope(scope, req.method, req.originalUrl)) {
+            return res.status(403).json({ message: scopeDeniedMessage(scope, req.originalUrl) });
+        }
     }
     next();
 }
