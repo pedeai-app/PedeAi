@@ -135,7 +135,9 @@ class OrderService {
 
         const deliveryConfig = deliveryType === DeliveryType.DELIVERY ? await deliveryService.getConfig() : null;
         const estimate = deliveryConfig?.active && address ? await this.cartSubtotal(customerId) : null;
-        const worthMeasuring = estimate !== null && estimate >= deliveryConfig!.minOrderAmount;
+        // Troco abaixo dos proprios produtos vai ser recusado na transacao: nem mede.
+        const changeTooLow = payment.changeFor !== null && estimate !== null && payment.changeFor < estimate;
+        const worthMeasuring = estimate !== null && estimate >= deliveryConfig!.minOrderAmount && !changeTooLow;
         const route = worthMeasuring ? await deliveryService.measure(deliveryConfig!, address!) : null;
 
         const placed = await sequelize.transaction(async (transaction) => {
@@ -224,10 +226,14 @@ class OrderService {
                 deliveryFee = deliveryFeeOrFail(deliveryService.price(deliveryConfig, productsSubtotal, route));
             }
 
+            // A forma pode ter sido desativada enquanto o mapa respondia.
+            const confirmed = await paymentMethodService.resolveForCheckout(
+                input.paymentMethodId ?? null, input.changeFor ?? null, transaction,
+            );
             const orderTotal = toCents(productsSubtotal + (deliveryFee ?? 0));
             // Comparado com o total desta transacao, com o preco de agora. Frete a combinar
             // nao entra: a loja confere o troco quando acertar o frete.
-            if (payment.changeFor !== null && payment.changeFor < orderTotal) {
+            if (confirmed.changeFor !== null && confirmed.changeFor < orderTotal) {
                 throw new Error(`O troco deve ser para um valor igual ou maior que o total (${brl(orderTotal)}).`);
             }
 
@@ -245,10 +251,10 @@ class OrderService {
                     deliveryFee,
                     // Frete a combinar nao entra: o total fica so com os produtos ate a loja confirmar.
                     totalAmount: orderTotal,
-                    paymentMethodId: payment.method?.id ?? null,
-                    paymentMethodName: payment.method?.name ?? null,
-                    paymentBaseType: payment.method?.baseType ?? null,
-                    changeFor: payment.changeFor,
+                    paymentMethodId: confirmed.method?.id ?? null,
+                    paymentMethodName: confirmed.method?.name ?? null,
+                    paymentBaseType: confirmed.method?.baseType ?? null,
+                    changeFor: confirmed.changeFor,
                 },
                 {
                     fields: [

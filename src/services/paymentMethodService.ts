@@ -1,4 +1,4 @@
-import { Op, UniqueConstraintError, WhereOptions } from "sequelize";
+import { Op, Transaction, UniqueConstraintError, WhereOptions } from "sequelize";
 import { sequelize } from "../config/database";
 import { PaymentMethod } from "../models/PaymentMethod";
 import { AuditAction } from "../enum/AuditAction";
@@ -70,9 +70,15 @@ class PaymentMethodService {
     // Confere a forma escolhida no checkout. Obrigatoria quando a loja tem alguma
     // forma para o site; sem nenhuma cadastrada, o pedido segue sem (loja ainda
     // configurando). O troco contra o total e conferido no checkout, que tem o total.
-    async resolveForCheckout(paymentMethodId: string | null, changeFor: number | null): Promise<CheckoutPayment> {
+    // Chamado duas vezes no checkout: antes do mapa (recusa sem gastar cota) e dentro
+    // da transacao (vale o estado da forma no momento em que o pedido e gravado).
+    async resolveForCheckout(
+        paymentMethodId: string | null,
+        changeFor: number | null,
+        transaction?: Transaction,
+    ): Promise<CheckoutPayment> {
         if (!paymentMethodId) {
-            if (await PaymentMethod.count({ where: ONLINE_WHERE }) > 0) {
+            if (await PaymentMethod.count({ where: ONLINE_WHERE, transaction }) > 0) {
                 throw new Error("Escolha a forma de pagamento.");
             }
             if (changeFor !== null) {
@@ -81,7 +87,7 @@ class PaymentMethodService {
             return { method: null, changeFor: null };
         }
 
-        const method = await PaymentMethod.findOne({ where: { ...ONLINE_WHERE, id: paymentMethodId } });
+        const method = await PaymentMethod.findOne({ where: { ...ONLINE_WHERE, id: paymentMethodId }, transaction });
         if (!method) {
             throw new Error("Forma de pagamento indisponível para pedido pelo site.");
         }

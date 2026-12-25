@@ -604,7 +604,7 @@ export const swaggerSpec = {
                     productsSubtotal: { type: "string", nullable: true, description: "Nulo em pedido antigo.", example: "43.80" },
                     paymentMethodId: { type: "string", format: "uuid", nullable: true, description: "Forma escolhida no site. Nulo em pedido antigo ou loja sem forma para o site." },
                     paymentMethodName: { type: "string", nullable: true, description: "Nome da forma copiado no fechamento.", example: "Dinheiro" },
-                    paymentBaseType: { type: "string", enum: ["CASH", "PIX", "DEBIT", "CREDIT"], nullable: true, description: "Tipo da forma copiado no fechamento." },
+                    paymentBaseType: { type: "string", enum: PAYMENT_BASE_TYPES, nullable: true, description: "Tipo da forma copiado no fechamento." },
                     changeFor: { type: "string", nullable: true, description: "Troco para quanto (so dinheiro). Nulo = sem troco.", example: "100.00" },
                     deliveryFee: {
                         type: "string",
@@ -1576,7 +1576,7 @@ export const swaggerSpec = {
                                         properties: {
                                             id: { type: "string", format: "uuid" },
                                             name: { type: "string", example: "Dinheiro" },
-                                            baseType: { type: "string", enum: ["CASH", "PIX", "DEBIT", "CREDIT"] },
+                                            baseType: { type: "string", enum: PAYMENT_BASE_TYPES },
                                         },
                                     },
                                 },

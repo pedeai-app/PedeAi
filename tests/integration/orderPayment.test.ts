@@ -1,6 +1,8 @@
 import request from 'supertest';
 import app from '../../src/app';
 import { Order } from '../../src/models/Order';
+import deliveryService from '../../src/services/deliveryService';
+import mapboxProvider from '../../src/services/delivery/mapboxProvider';
 import { PaymentMethod } from '../../src/models/PaymentMethod';
 import { Origin } from '../../src/enum/Origin';
 import { PaymentAvailability, PaymentBaseType } from '../../src/enum/PaymentMethod';
@@ -9,6 +11,16 @@ import { createAdmin, createCartWith, createCustomer, createProduct, tokenFor } 
 function method(name: string, baseType: PaymentBaseType, extra: Partial<PaymentMethod> = {}) {
     return PaymentMethod.create({ name, baseType, origin: Origin.API, ...extra });
 }
+
+// Frete: 5 + (2,3 km - 1) x 2 = 7,60, arredondado para 8,00 no degrau de 0,50.
+const deliveryConfig = {
+    originAddress: 'Rua da Loja, 1', originLatitude: -25.4284, originLongitude: -49.2733,
+    baseFee: 5, baseRadiusKm: 1, feePerKm: 2, roundingStep: 0.5, minOrderAmount: 30,
+    maxRadiusKm: null, freeDeliveryAbove: null, active: true,
+};
+const deliveryAddress = {
+    street: 'Rua das Flores', number: '123', neighborhood: 'Centro', city: 'Curitiba', state: 'PR', zipCode: '80010000',
+};
 
 // Carrinho de R$ 40 retirado na loja: o frete nao entra na conta do troco.
 async function checkout(body: object) {
@@ -122,6 +134,77 @@ describe('Forma de pagamento no fechamento do pedido (com banco)', () => {
         expect(badId.status).toBe(422);
         expect(negative.status).toBe(422);
         expect(threeDecimals.status).toBe(422);
+    });
+
+    it('recusa lista no lugar de um valor so', async () => {
+        const cash = await method('Dinheiro', PaymentBaseType.CASH);
+
+        for (const body of [
+            { paymentMethodId: [cash.id] },
+            { paymentMethodId: [] },
+            { paymentMethodId: cash.id, changeFor: [50] },
+            { paymentMethodId: cash.id, changeFor: [50, 60] },
+        ]) {
+            const res = await checkout(body);
+            expect(res.status).toBe(422);
+        }
+        expect(await Order.count()).toBe(0);
+    });
+
+    it('troco sem forma, numa loja sem forma para o site, e recusado', async () => {
+        const res = await checkout({ changeFor: 50 });
+
+        expect(res.status).toBe(400);
+        expect(res.body.message).toBe('Troco só vale para pagamento em dinheiro.');
+    });
+
+    describe('na entrega', () => {
+        let geocode: jest.SpyInstance;
+
+        beforeEach(async () => {
+            geocode = jest.spyOn(mapboxProvider, 'geocode').mockResolvedValue({ latitude: -25.45, longitude: -49.3 });
+            jest.spyOn(mapboxProvider, 'distanceKm').mockResolvedValue(2.3);
+            await deliveryService.saveConfig(deliveryConfig, (await createAdmin()).id);
+        });
+
+        afterEach(() => jest.restoreAllMocks());
+
+        const deliver = (body: object) => checkout({ deliveryType: 'DELIVERY', deliveryAddress, ...body });
+
+        it('compara o troco com produtos mais frete', async () => {
+            const cash = await method('Dinheiro', PaymentBaseType.CASH);
+
+            const tooLow = await deliver({ paymentMethodId: cash.id, changeFor: 45 });
+            const enough = await deliver({ paymentMethodId: cash.id, changeFor: 48 });
+
+            expect(tooLow.status).toBe(400);
+            expect(tooLow.body.message).toMatch(/total \(R\$ 48,00\)/);
+            expect(enough.status).toBe(201);
+            expect(Number(enough.body.totalAmount)).toBe(48);
+        });
+
+        it('com frete a combinar, compara so com os produtos', async () => {
+            geocode.mockRejectedValue(new Error('mapa fora'));
+            const cash = await method('Dinheiro', PaymentBaseType.CASH);
+
+            const res = await deliver({ paymentMethodId: cash.id, changeFor: 40 });
+
+            expect(res.status).toBe(201);
+            expect(res.body.deliveryFee).toBeNull();
+            expect(Number(res.body.changeFor)).toBe(40);
+        });
+
+        it('forma ou troco invalidos recusam sem consultar o mapa', async () => {
+            const pix = await method('Pix', PaymentBaseType.PIX);
+            const cash = await method('Dinheiro', PaymentBaseType.CASH);
+
+            const missing = await deliver({});
+            const changeOnPix = await deliver({ paymentMethodId: pix.id, changeFor: 100 });
+            const belowProducts = await deliver({ paymentMethodId: cash.id, changeFor: 30 });
+
+            expect([missing.status, changeOnPix.status, belowProducts.status]).toEqual([400, 400, 400]);
+            expect(geocode).not.toHaveBeenCalled();
+        });
     });
 
     it('a forma aparece nos pedidos do cliente e no detalhe da gestao', async () => {
