@@ -11,6 +11,14 @@ const minStock = () =>
         .isInt({ min: 0, max: MAX_ID }).withMessage("O estoque mínimo deve ser um número inteiro maior ou igual a zero.")
         .toInt();
 
+// Nulo tira a promocao. Se e menor que o preco normal, quem confere e o service: na
+// edicao o preco normal pode nao vir no corpo.
+const promotionalPrice = () =>
+    body("promotionalPrice")
+        .optional({ values: "null" })
+        .not().isArray().withMessage("O preço promocional deve ser um único número.").bail()
+        .isFloat({ gt: 0 }).withMessage("O preço promocional deve ser um número maior que zero.");
+
 export const productIdValidator = [
     param("id")
         .isInt({ gt: 0 }).withMessage("O id deve ser um número inteiro válido."),
@@ -30,6 +38,8 @@ export const createProductValidator = [
     body("price")
         .notEmpty().withMessage("O preço é obrigatório.")
         .isFloat({ gt: 0 }).withMessage("O preço deve ser um número maior que zero."),
+
+    promotionalPrice(),
 
     body("stock")
         .optional()
@@ -68,6 +78,8 @@ export const updateProductValidator = [
     body("price")
         .optional()
         .isFloat({ gt: 0 }).withMessage("O preço deve ser um número maior que zero."),
+
+    promotionalPrice(),
 
     body("stock")
         .optional()

@@ -3,6 +3,7 @@ import { CartItem } from "../models/CartItem";
 import { Product } from "../models/Product";
 import { Category } from "../models/Category";
 import { isProductAvailable } from "./productAvailability";
+import { currentPrice } from "./productPrice";
 
 export class CartItemNotFoundError extends Error {
     constructor() {
@@ -23,7 +24,7 @@ function withCurrentPrices(cart: Cart) {
 
     return {
         ...json,
-        items: (json.items ?? []).map((item: any) => withCurrentPrice(item, item.product?.price)),
+        items: (json.items ?? []).map((item: any) => withCurrentPrice(item, item.product && currentPrice(item.product))),
     };
 }
 
@@ -77,7 +78,7 @@ class CartService {
 
             existingItem.quantity += quantity;
             // Quem adiciona de novo esta vendo o preco de hoje.
-            existingItem.unitPrice = product.price;
+            existingItem.unitPrice = currentPrice(product);
 
             await existingItem.save();
 
@@ -89,7 +90,7 @@ class CartService {
             cartId: cart.id,
             productId,
             quantity,
-            unitPrice: product.price
+            unitPrice: currentPrice(product)
         });
 }
 
@@ -136,7 +137,7 @@ async updateQuantity(customerId: number, itemId: number, quantity: number) {
     item.quantity = quantity;
     await item.save();
     // Precos como no GET /cart. O produto nao vem junto: a tela mantem o que tem.
-    return withCurrentPrice(item.toJSON(), product.price);
+    return withCurrentPrice(item.toJSON(), currentPrice(product));
 }
 
 async removeProduct(customerId: number, itemId: number) {

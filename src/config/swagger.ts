@@ -442,7 +442,13 @@ export const swaggerSpec = {
                     id: { type: "integer", example: 1 },
                     name: { type: "string", example: "X-Burger" },
                     description: { type: "string", nullable: true, example: "Hamburguer artesanal" },
-                    price: { type: "string", example: "25.90" },
+                    price: { type: "string", example: "25.90", description: "Preco normal" },
+                    promotionalPrice: {
+                        type: "string",
+                        nullable: true,
+                        example: "19.90",
+                        description: "Preco no site enquanto durar a promocao, menor que `price`. Nulo = sem promocao. Carrinho e pedido ja cobram por ele.",
+                    },
                     stock: { type: "integer", example: 50 },
                     minStock: {
                         type: "integer",
@@ -481,6 +487,13 @@ export const swaggerSpec = {
                     name: { type: "string", minLength: 2, maxLength: 255, example: "X-Burger" },
                     description: { type: "string", example: "Hamburguer artesanal" },
                     price: { type: "number", format: "float", minimum: 0, example: 25.9 },
+                    promotionalPrice: {
+                        type: "number",
+                        format: "float",
+                        nullable: true,
+                        example: 19.9,
+                        description: "Menor que `price` (senao 400). Null tira a promocao; sem a chave, fica como esta. Mudanca de preco na edicao grava PRODUCT_PRICE_CHANGED no log.",
+                    },
                     stock: {
                         type: "integer",
                         minimum: 0,
@@ -1753,6 +1766,12 @@ export const swaggerSpec = {
                         description:
                             "So o que pode ser vendido: produto ativo e categoria ativa (ou sem categoria). " +
                             "E a mesma regra que o carrinho e o fechamento do pedido aplicam.",
+                        schema: { type: "string", enum: ["true"] },
+                    },
+                    {
+                        name: "onSale",
+                        in: "query",
+                        description: "So produtos em promocao (preco promocional menor que o normal).",
                         schema: { type: "string", enum: ["true"] },
                     },
                     {
