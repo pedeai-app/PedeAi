@@ -207,6 +207,16 @@ class OrderService {
             }
 
             const productsSubtotal = toCents(totalAmount);
+
+            // A forma pode ter sido desativada enquanto o mapa respondia.
+            const confirmed = await paymentMethodService.resolveForCheckout(
+                input.paymentMethodId ?? null, input.changeFor ?? null, transaction,
+            );
+            // Troco abaixo dos produtos e recusado antes de olhar a rota: nesse caso o
+            // mapa nem foi consultado, e a falta da rota nao e carrinho mudado.
+            if (confirmed.changeFor !== null && confirmed.changeFor < productsSubtotal) {
+                throw new Error(`O troco deve ser para um valor igual ou maior que o total (${brl(productsSubtotal)}).`);
+            }
             let deliveryAddress = PICKUP_ADDRESS;
             let deliveryFee: number | null = 0;
 
@@ -226,10 +236,6 @@ class OrderService {
                 deliveryFee = deliveryFeeOrFail(deliveryService.price(deliveryConfig, productsSubtotal, route));
             }
 
-            // A forma pode ter sido desativada enquanto o mapa respondia.
-            const confirmed = await paymentMethodService.resolveForCheckout(
-                input.paymentMethodId ?? null, input.changeFor ?? null, transaction,
-            );
             const orderTotal = toCents(productsSubtotal + (deliveryFee ?? 0));
             // Comparado com o total desta transacao, com o preco de agora. Frete a combinar
             // nao entra: a loja confere o troco quando acertar o frete.

@@ -203,7 +203,25 @@ describe('Forma de pagamento no fechamento do pedido (com banco)', () => {
             const belowProducts = await deliver({ paymentMethodId: cash.id, changeFor: 30 });
 
             expect([missing.status, changeOnPix.status, belowProducts.status]).toEqual([400, 400, 400]);
+            expect(missing.body.message).toBe('Escolha a forma de pagamento.');
+            expect(changeOnPix.body.message).toBe('Troco só vale para pagamento em dinheiro.');
+            expect(belowProducts.body.message).toMatch(/total \(R\$ 40,00\)/);
             expect(geocode).not.toHaveBeenCalled();
+        });
+
+        it('forma desativada enquanto o mapa respondia recusa o pedido', async () => {
+            const cash = await method('Dinheiro', PaymentBaseType.CASH);
+            geocode.mockImplementation(async () => {
+                await cash.update({ active: false });
+                return { latitude: -25.45, longitude: -49.3 };
+            });
+
+            const res = await deliver({ paymentMethodId: cash.id });
+
+            expect(res.status).toBe(400);
+            expect(res.body.message).toBe('Forma de pagamento indisponível para pedido pelo site.');
+            expect(geocode).toHaveBeenCalled();
+            expect(await Order.count()).toBe(0);
         });
     });
 
