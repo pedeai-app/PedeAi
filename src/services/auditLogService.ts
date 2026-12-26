@@ -13,6 +13,8 @@ export interface AuditEntry {
     // Quem estava logado; nulo antes do login.
     createdBy?: number | null;
     details?: Record<string, unknown> | null;
+    // De onde partiu a acao; sem ela, a propria API.
+    origin?: AuditOrigin;
 }
 
 export interface AuditLogFilters {
@@ -72,7 +74,7 @@ class AuditLogService {
                 userId: entry.userId ?? null,
                 createdBy: entry.createdBy ?? null,
                 details: entry.details ?? null,
-                origin: AuditOrigin.API,
+                origin: entry.origin ?? AuditOrigin.API,
             },
             { transaction },
         );

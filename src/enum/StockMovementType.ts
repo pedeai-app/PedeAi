@@ -9,4 +9,6 @@ export enum StockMovementType {
     MANUAL_ADJUSTMENT = 'MANUAL_ADJUSTMENT',
     // Diferenca trazida pela reimportacao do PDV, que manda no numero do estoque.
     PDV_IMPORT = 'PDV_IMPORT',
+    // Venda no balcao, recebida do PDV.
+    SALE = 'SALE',
 }

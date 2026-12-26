@@ -16,13 +16,19 @@ export class StockMovementError extends Error {
 }
 
 export interface MovementInput {
+    // UUID gerado no PDV; sem ele, a API gera.
+    id?: string;
     type: StockMovementType;
     // Com sinal; nunca zero.
     quantity: number;
     orderId?: number | null;
     purchaseId?: string | null;
+    saleId?: string | null;
     reason?: string | null;
     createdBy?: number | null;
+    origin?: Origin;
+    // Venda no balcao: a mercadoria ja saiu, e recusar a baixa so esconderia o furo.
+    allowNegative?: boolean;
 }
 
 export interface AdjustmentInput {
@@ -39,7 +45,7 @@ export interface StockMovementFilters {
     to?: string;
 }
 
-const MOVEMENT_FIELDS = ["id", "productId", "type", "quantity", "balanceAfter", "orderId", "purchaseId", "reason", "createdBy", "origin"] as const;
+const MOVEMENT_FIELDS = ["id", "productId", "type", "quantity", "balanceAfter", "orderId", "purchaseId", "saleId", "reason", "createdBy", "origin"] as const;
 
 // Inicio do dia no relogio da loja, calculado pelo Postgres (como no log de auditoria).
 const startOfStoreDay = (dateExpression: string) =>
@@ -58,17 +64,16 @@ class StockMovementService {
             throw new Error("A quantidade da movimentação deve ser um inteiro diferente de zero.");
         }
         const balanceAfter = product.stock + input.quantity;
-        if (balanceAfter < 0) {
+        // Entrada em saldo negativo (venda do balcao sem estoque) sempre passa: cancelar
+        // pedido e lancar compra nao podem travar por causa dele.
+        if (balanceAfter < 0 && input.quantity < 0 && !input.allowNegative) {
             throw new StockMovementError(
                 "CONFLICT",
-                input.quantity < 0
-                    ? `O estoque de "${product.name}" ficaria negativo: tem ${product.stock}, a saída é de ${-input.quantity}.`
-                    // Saldo legado negativo: nem a entrada o deixa em zero.
-                    : `O estoque de "${product.name}" está negativo (${product.stock}) e continuaria negativo com a entrada de ${input.quantity}; ajuste o estoque antes.`,
+                `O estoque de "${product.name}" ficaria negativo: tem ${product.stock}, a saída é de ${-input.quantity}.`,
             );
         }
         // Barreira da coluna: sem ela o Postgres recusaria com erro 500.
-        if (balanceAfter > MAX_INTEGER) {
+        if (Math.abs(balanceAfter) > MAX_INTEGER) {
             throw new StockMovementError("CONFLICT", `O estoque de "${product.name}" passaria do limite da coluna.`);
         }
 
@@ -77,15 +82,17 @@ class StockMovementService {
 
         return StockMovement.create(
             {
+                ...(input.id !== undefined ? { id: input.id } : {}),
                 productId: product.id,
                 type: input.type,
                 quantity: input.quantity,
                 balanceAfter,
                 orderId: input.orderId ?? null,
                 purchaseId: input.purchaseId ?? null,
+                saleId: input.saleId ?? null,
                 reason: input.reason ?? null,
                 createdBy: input.createdBy ?? null,
-                origin: Origin.API,
+                origin: input.origin ?? Origin.API,
             },
             { fields: [...MOVEMENT_FIELDS], transaction },
         );

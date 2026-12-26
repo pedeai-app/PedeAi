@@ -4,6 +4,7 @@ import { Product } from "../models/Product";
 import { StockMovement } from "../models/StockMovement";
 import { Origin } from "../enum/Origin";
 import { StockMovementType } from "../enum/StockMovementType";
+import { isOnSale } from './productPrice';
 import stockMovementService from "./stockMovementService";
 import { MAX_UNIT_COST } from "../utils/stockLimits";
 import { roundToTwoDecimals } from "../utils/roundDecimal";
@@ -279,7 +280,14 @@ class ProductImportService {
                 report.initialCosts += 1;
             }
             current.price = product.price;
-            await current.save({ fields: fillCost ? ['price', 'averageCost'] : ['price'], transaction });
+            // O preco normal caiu ate a promocao: ela deixou de ser desconto e sai.
+            if (current.promotionalPrice != null && !isOnSale(current)) {
+                current.promotionalPrice = null;
+                current.promotionAtCounter = false;
+            }
+            const fields: Array<keyof Product> = ['price', 'promotionalPrice', 'promotionAtCounter'];
+            if (fillCost) fields.push('averageCost');
+            await current.save({ fields, transaction });
             report.updated += 1;
         }
 

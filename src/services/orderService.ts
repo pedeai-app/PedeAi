@@ -18,6 +18,7 @@ import { DeliveryType } from "../enum/DeliveryType";
 import { formatAddress } from "../utils/formatAddress";
 import addressService from "./addressService";
 import storeHoursService from "./storeHoursService";
+import { currentPrice } from "./productPrice";
 import { toCents } from "../utils/money";
 import { OrderStatusChange } from "../models/OrderStatusChange";
 import { CancellationReason } from "../enum/CancellationReason";
@@ -41,6 +42,8 @@ interface StatusChangeOptions {
     ownerId?: number;
     // Acao do log quando nao e a derivada da transicao.
     auditAction?: AuditAction;
+    // De onde veio a mudanca; sem ela, API.
+    origin?: Origin;
 }
 
 // Quem mudou, do jeito que o cliente ve: "voce" ou "a loja", sem nome de operador.
@@ -202,7 +205,7 @@ class OrderService {
                 }
 
                 // Preco de hoje, nao o de quando o item entrou no carrinho.
-                totalAmount += Number(product.price) * item.quantity;
+                totalAmount += Number(currentPrice(product)) * item.quantity;
                 stockUpdates.push({ product, quantity: item.quantity });
             }
 
@@ -288,7 +291,7 @@ class OrderService {
                     orderId: order.id,
                     productId: product.id,
                     quantity,
-                    unitPrice: product.price,
+                    unitPrice: currentPrice(product),
                     unitCost: product.averageCost ?? null,
                 })),
                 { fields: ["orderId", "productId", "quantity", "unitPrice", "unitCost"], transaction }
@@ -327,10 +330,10 @@ class OrderService {
         if (!items.length) return null;
 
         // get(): o campo `product!` da classe encobre o que o include carrega.
-        return toCents(items.reduce(
-            (sum, item) => sum + Number((item.get('product') as Product | undefined)?.price ?? 0) * item.quantity,
-            0,
-        ));
+        return toCents(items.reduce((sum, item) => {
+            const product = item.get('product') as Product | undefined;
+            return sum + (product ? Number(currentPrice(product)) : 0) * item.quantity;
+        }, 0));
     }
 
     async listOrders({ limit, offset }: PaginationParams, filters: OrderFilters = {}) {
@@ -451,7 +454,7 @@ class OrderService {
     // sequencia e grava o historico e o log na mesma transacao. Cancelar devolve o
     // estoque e exige motivo.
     async changeStatus(orderId: number, input: StatusChangeInput, actorId: number, options: StatusChangeOptions = {}) {
-        const { requiredFrom, ownerId, auditAction } = options;
+        const { requiredFrom, ownerId, auditAction, origin = Origin.API } = options;
         const to = input.status;
         const reason = to === OrderStatus.CANCELLED ? input.reason ?? null : null;
         const note = input.note?.trim() || null;
@@ -493,14 +496,14 @@ class OrderService {
             }
 
             if (to === OrderStatus.CANCELLED) {
-                await this.restock(order.id, actorId, transaction);
+                await this.restock(order.id, actorId, origin, transaction);
             }
 
             order.status = to;
             await order.save({ transaction });
 
             await OrderStatusChange.create(
-                { orderId: order.id, fromStatus: from, toStatus: to, reason, note, createdBy: actorId, origin: Origin.API },
+                { orderId: order.id, fromStatus: from, toStatus: to, reason, note, createdBy: actorId, origin },
                 { transaction },
             );
 
@@ -510,6 +513,7 @@ class OrderService {
                     userId: order.customerId,
                     createdBy: actorId,
                     details: { orderId: order.id, from, to, reason, note },
+                    origin,
                 },
                 transaction,
             );
@@ -530,7 +534,7 @@ class OrderService {
 
     // Devolve ao estoque o que o pedido baixou, com a movimentacao de cada produto.
     // Trava em ordem de id, a mesma em qualquer cancelamento.
-    private async restock(orderId: number, actorId: number, transaction: Transaction) {
+    private async restock(orderId: number, actorId: number, origin: Origin, transaction: Transaction) {
         const items = await OrderItem.findAll({
             where: { orderId },
             order: [["productId", "ASC"]],
@@ -544,7 +548,7 @@ class OrderService {
             }
             await stockMovementService.apply(
                 product,
-                { type: StockMovementType.ORDER_CANCELLED, quantity: item.quantity, orderId, createdBy: actorId },
+                { type: StockMovementType.ORDER_CANCELLED, quantity: item.quantity, orderId, createdBy: actorId, origin },
                 transaction,
             );
         }

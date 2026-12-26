@@ -13,7 +13,7 @@ const ORDER_STATUS_ERROR_HTTP: Record<OrderStatusErrorReason, number> = {
 };
 
 // Regra de status vira o status HTTP certo; o resto segue para o errorHandler (500).
-function sendStatusError(res: Response, error: unknown) {
+export function sendStatusError(res: Response, error: unknown) {
     if (error instanceof OrderStatusError) {
         return res.status(ORDER_STATUS_ERROR_HTTP[error.reason]).json({ message: error.message });
     }

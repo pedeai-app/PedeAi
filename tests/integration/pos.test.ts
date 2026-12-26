@@ -1,0 +1,314 @@
+import { randomUUID } from 'crypto';
+import request from 'supertest';
+import app from '../../src/app';
+import { AuditLog } from '../../src/models/AuditLog';
+import { CashClosing } from '../../src/models/CashClosing';
+import { CashSession } from '../../src/models/CashSession';
+import { Customer } from '../../src/models/Customer';
+import { OrderStatusChange } from '../../src/models/OrderStatusChange';
+import { PaymentMethod } from '../../src/models/PaymentMethod';
+import { Product } from '../../src/models/Product';
+import { Sale } from '../../src/models/Sale';
+import { SaleItem } from '../../src/models/SaleItem';
+import { SalePayment } from '../../src/models/SalePayment';
+import { StockMovement } from '../../src/models/StockMovement';
+import { UserPermission } from '../../src/models/UserPermission';
+import { ApiTokenScope } from '../../src/enum/ApiTokenScope';
+import { CustomerStatus } from '../../src/enum/CustomerStatus';
+import { OrderStatus } from '../../src/enum/OrderStatus';
+import { PaymentAvailability, PaymentBaseType } from '../../src/enum/PaymentMethod';
+import apiTokenService from '../../src/services/apiTokenService';
+import { createAdmin, createCashier, createCustomer, createOrder, createProduct, tokenFor } from './helpers/factories';
+
+const AT = '2026-12-20T18:30:00.123456789Z';
+
+describe('Sincronizacao do PDV (com banco)', () => {
+    let admin: Customer;
+    let cashier: Customer;
+    let beer: Product;
+    let cash: PaymentMethod;
+    let token: string;
+
+    const auth = (credential = token) => ({ Authorization: `Bearer ${credential}` });
+    const sync = (...records: object[]) => request(app).post('/pos/sync').set(auth()).send({ records });
+    const session = (data: object = {}) => ({
+        type: 'CASH_SESSION',
+        data: { id: randomUUID(), operatorId: cashier.id, occurredAt: AT, openingFloat: '100.00', ...data },
+    });
+    const sale = (sessionId: string, quantity = 2, data: object = {}) => {
+        const total = (7.9 * quantity).toFixed(2);
+        return {
+            type: 'SALE',
+            data: {
+                id: randomUUID(),
+                sessionId,
+                operatorId: cashier.id,
+                occurredAt: AT,
+                totalAmount: total,
+                items: [{
+                    id: randomUUID(), stockMovementId: randomUUID(), productId: beer.id, productName: 'Heineken no dia',
+                    quantity, unitPrice: '7.90', unitCost: '5.10',
+                }],
+                payments: [{
+                    id: randomUUID(), paymentMethodId: cash.id, methodName: 'Dinheiro', baseType: 'CASH', feePercentage: '0.00',
+                    amount: total, receivedAmount: (7.9 * quantity + 4).toFixed(2), changeAmount: '4.00',
+                }],
+                ...data,
+            },
+        };
+    };
+
+    beforeEach(async () => {
+        admin = await createAdmin();
+        cashier = await createCashier({ pinHash: 'hash-do-pin' });
+        beer = await createProduct({ name: 'Heineken', price: 8.5, stock: 10, pdvCode: '789', averageCost: '5.20' });
+        cash = await PaymentMethod.create({
+            name: 'Dinheiro', baseType: PaymentBaseType.CASH, feePercentage: 0, availableIn: PaymentAvailability.BOTH, origin: 'API',
+        });
+        token = (await apiTokenService.create(admin.id, { name: 'PDV', scope: ApiTokenScope.POS_SYNC })).token;
+    });
+
+    describe('credencial', () => {
+        it('o ADMIN cria pela rota um token do PDV, com prefixo proprio', async () => {
+            const res = await request(app).post('/api-tokens').set(auth(tokenFor(admin))).send({ name: 'PDV', scope: 'POS_SYNC' });
+
+            expect(res.status).toBe(201);
+            expect(res.body.token).toMatch(/^pedeai_pos_[A-Za-z0-9_-]{43}$/);
+            expect(res.body).toMatchObject({ scope: 'POS_SYNC', prefix: res.body.token.slice(0, 17) });
+            for (const scope of ['OPERATIONS_WRITE', ['POS_SYNC'], '']) {
+                const refused = await request(app).post('/api-tokens').set(auth(tokenFor(admin))).send({ name: 'X', scope });
+                expect(refused.status).toBe(422);
+            }
+        });
+
+        it('so o token do PDV entra em /pos, e ele nao alcanca mais nada', async () => {
+            const readOnly = (await apiTokenService.create(admin.id, { name: 'MCP' })).token;
+
+            expect((await request(app).get('/pos/catalog')).status).toBe(401);
+            for (const credential of [readOnly, tokenFor(admin), tokenFor(cashier)]) {
+                expect((await request(app).get('/pos/catalog').set(auth(credential))).status).toBe(403);
+            }
+            for (const path of ['/orders', '/customers', '/products', '/api-tokens', '/postiz']) {
+                expect((await request(app).get(path).set(auth())).status).toBe(403);
+            }
+        });
+
+        it('token revogado ou de dono rebaixado perde o acesso', async () => {
+            await admin.update({ status: CustomerStatus.INACTIVE });
+            expect((await request(app).get('/pos/catalog').set(auth())).status).toBe(401);
+        });
+    });
+
+    it('catalogo leva so o que esta ativo, com custo, saldo e hash do PIN', async () => {
+        await createProduct({ active: false });
+        await createCashier();
+        await createCashier({ pinHash: 'x', status: CustomerStatus.INACTIVE });
+        await UserPermission.create({ userId: cashier.id, permission: 'VIEW_REPORTS' });
+
+        const res = await request(app).get('/pos/catalog').set(auth());
+
+        expect(res.status).toBe(200);
+        expect(res.headers['cache-control']).toBe('no-store');
+        expect(res.body.products).toEqual([
+            { id: beer.id, name: 'Heineken', code: '789', category: null, price: '8.50', regularPrice: null, averageCost: '5.20', stock: 10 },
+        ]);
+        expect(res.body.operators).toEqual([
+            { id: cashier.id, name: cashier.name, role: 'CASHIER', pinHash: 'hash-do-pin', extraPermissions: ['VIEW_REPORTS'] },
+        ]);
+        expect(res.body.paymentMethods).toEqual([expect.objectContaining({ id: cash.id, baseType: 'CASH', feePercentage: '0.00' })]);
+        expect(res.body.holidays).toEqual([]);
+    });
+
+    it('catalogo leva o preco promocional so quando a promocao vale no balcao', async () => {
+        await beer.update({ promotionalPrice: 6.9 });
+        const both = await createProduct({ price: 10, promotionalPrice: 8, promotionAtCounter: true });
+        // Promocao que deixou de ser desconto nao encarece o balcao.
+        const stale = await createProduct({ price: 7, promotionalPrice: 8, promotionAtCounter: true });
+
+        const { body } = await request(app).get('/pos/catalog').set(auth());
+
+        expect(body.products).toMatchObject([
+            { id: beer.id, price: '8.50', regularPrice: null },
+            { id: both.id, price: '8.00', regularPrice: '10.00' },
+            { id: stale.id, price: '7.00', regularPrice: null },
+        ]);
+    });
+
+    describe('recebimento', () => {
+        it('grava caixa, sangria, venda e fechamento, e baixa o estoque', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id);
+            const res = await sync(
+                opened,
+                { type: 'CASH_MOVEMENT', data: { id: randomUUID(), sessionId: opened.data.id, operatorId: cashier.id, occurredAt: AT, type: 'WITHDRAWAL', amount: '50.00', reason: 'Banco' } },
+                sold,
+                { type: 'CASH_CLOSING', data: { id: randomUUID(), sessionId: opened.data.id, operatorId: cashier.id, occurredAt: AT, countedAmount: '60.00', expectedAmount: '65.80', difference: '-5.80', differenceReason: 'Troco errado' } },
+            );
+
+            expect(res.status).toBe(200);
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'CREATED', 'CREATED', 'CREATED']);
+            expect((await beer.reload()).stock).toBe(8);
+
+            const [item] = await SaleItem.findAll();
+            expect(item).toMatchObject({ productName: 'Heineken no dia', unitPrice: '7.90', unitCost: '5.10', quantity: 2 });
+            expect((await SalePayment.findOne())!).toMatchObject({ amount: '15.80', receivedAmount: '19.80', changeAmount: '4.00' });
+            expect((await Sale.findOne())!.occurredAt.toISOString()).toBe('2026-12-20T18:30:00.123Z');
+            expect((await StockMovement.findOne({ where: { type: 'SALE' } }))!).toMatchObject({
+                id: sold.data.items[0].stockMovementId, saleId: sold.data.id, quantity: -2, balanceAfter: 8, origin: 'PDV', createdBy: cashier.id,
+            });
+            expect((await CashClosing.findOne())!.difference).toBe('-5.80');
+        });
+
+        it('reenviar nao duplica, nem com duas requisicoes juntas', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id);
+            const [first, second] = await Promise.all([sync(opened, sold), sync(opened, sold)]);
+            const third = await sync(opened, sold);
+
+            expect([first.status, second.status]).toEqual([200, 200]);
+            expect(third.body.results.map((result: { status: string }) => result.status)).toEqual(['EXISTING', 'EXISTING']);
+            expect(await Sale.count()).toBe(1);
+            expect((await beer.reload()).stock).toBe(8);
+        });
+
+        it('venda maior que o saldo entra e deixa o estoque negativo', async () => {
+            const opened = session();
+            const res = await sync(opened, sale(opened.data.id, 12));
+
+            expect(res.body.results[1].status).toBe('CREATED');
+            expect((await beer.reload()).stock).toBe(-2);
+        });
+
+        it('registro ruim volta recusado, nao grava nada e nao barra os outros', async () => {
+            const opened = session();
+            const id = opened.data.id;
+            const item = sale(id).data.items[0];
+            const res = await sync(
+                opened,
+                sale(id, 2, { totalAmount: '1.00' }),
+                sale(id, 2, { items: [{ ...item, productId: 999 }] }),
+                sale(randomUUID()),
+                sale(id, 2, { operatorId: 999 }),
+                sale(id, 2, { occurredAt: 'ontem' }),
+                sale(id, 2, { items: [item, item] }),
+                session({ openingFloat: '-1.00' }),
+                sale(id, 1),
+            );
+
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual([
+                'CREATED', ...Array(7).fill('REJECTED'), 'CREATED',
+            ]);
+            expect(res.body.results[1].message).toBe('O total da venda não bate com os itens e os pagamentos.');
+            expect(res.body.results[2].message).toBe('Produto 999 não existe na API.');
+            expect(res.body.results[5].message).toBe('Campo inválido: occurredAt.');
+            expect(await Sale.count()).toBe(1);
+            expect(await SalePayment.count()).toBe(1);
+            expect(await CashSession.count()).toBe(1);
+            expect((await beer.reload()).stock).toBe(9);
+        });
+
+        it('recusa troco fora do dinheiro e taxa acima de 100%', async () => {
+            const opened = session();
+            const id = opened.data.id;
+            const payment = sale(id).data.payments[0];
+            const paid = (changes: object) => sale(id, 2, { payments: [{ ...payment, ...changes }] });
+            const res = await sync(opened, paid({ baseType: 'PIX', receivedAmount: '20.00', changeAmount: '4.20' }), paid({ feePercentage: '100.01' }));
+
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'REJECTED', 'REJECTED']);
+            expect(res.body.results[1].message).toBe('Só pagamento em dinheiro tem troco.');
+            expect(res.body.results[2].message).toBe('Campo inválido: feePercentage.');
+        });
+
+        it('o segundo fechamento da mesma sessao e recusado', async () => {
+            const opened = session();
+            const closing = () => ({ type: 'CASH_CLOSING', data: { id: randomUUID(), sessionId: opened.data.id, operatorId: cashier.id, occurredAt: AT, countedAmount: '100.00', expectedAmount: '100.00', difference: '0.00', differenceReason: null } });
+            const res = await sync(opened, closing(), closing());
+
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'CREATED', 'REJECTED']);
+        });
+
+        it('fechamento com diferenca exige motivo', async () => {
+            const opened = session();
+            const closing = (differenceReason: string | null) => ({ type: 'CASH_CLOSING', data: { id: randomUUID(), sessionId: opened.data.id, operatorId: cashier.id, occurredAt: AT, countedAmount: '50.00', expectedAmount: '100.00', difference: '-50.00', differenceReason } });
+            const res = await sync(opened, closing(null), closing('Faltou troco'));
+
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'REJECTED', 'CREATED']);
+            expect(res.body.results[1].message).toBe('Informe o motivo da diferença do caixa.');
+        });
+
+        it('recusa o lote sem registros, grande demais ou sem id', async () => {
+            const bodies = [{}, { records: [] }, { records: Array(51).fill(session()) }, { records: [session({ id: '1' })] }, { records: [{ type: 'X', data: { id: randomUUID() } }] }];
+            for (const body of bodies) {
+                expect((await request(app).post('/pos/sync').set(auth()).send(body)).status).toBe(422);
+            }
+        });
+
+        it('aceita lote acima de 100 KB', async () => {
+            const opened = session();
+            const big = { type: 'CASH_MOVEMENT', data: { id: randomUUID(), padding: 'x'.repeat(200_000) } };
+            const res = await sync(opened, big);
+            expect(res.status).toBe(200);
+            expect(res.body.results[1].status).toBe('REJECTED');
+        });
+    });
+
+    describe('pedidos do site', () => {
+        it('lista os abertos com itens e proximos passos', async () => {
+            const customer = await createCustomer();
+            const other = await createProduct({ name: 'Gelo' });
+            const open = await createOrder(customer, [{ product: beer, quantity: 2 }, { product: other, quantity: 1 }], { deliveryFee: null });
+            await createOrder(customer, [{ product: beer, quantity: 1 }], { status: OrderStatus.DELIVERED });
+
+            const res = await request(app).get('/pos/orders').set(auth());
+
+            expect(res.status).toBe(200);
+            expect(res.body.data).toHaveLength(1);
+            expect(res.body.data[0]).toMatchObject({
+                id: open.id, status: 'PENDING', nextStatuses: ['CONFIRMED', 'CANCELLED'], customerName: customer.name,
+                customerPhone: customer.phone, deliveryFee: null, totalAmount: '42.90',
+                items: [{ name: 'Heineken', quantity: 2, unitPrice: '8.50' }, { name: 'Gelo', quantity: 1, unitPrice: '25.90' }],
+            });
+        });
+
+        it('aceita em nome do operador e registra que veio do PDV', async () => {
+            const order = await createOrder(await createCustomer(), [{ product: beer, quantity: 1 }]);
+            const change = (body: object) => request(app).patch(`/pos/orders/${order.id}/status`).set(auth()).send(body);
+
+            const res = await change({ status: 'CONFIRMED', operatorId: cashier.id });
+            expect(res.status).toBe(200);
+            expect(res.body).toEqual({ id: order.id, status: 'CONFIRMED' });
+            expect((await OrderStatusChange.findOne({ where: { orderId: order.id } }))!).toMatchObject({ createdBy: cashier.id, origin: 'PDV' });
+
+            expect((await change({ status: 'DELIVERED', operatorId: cashier.id })).status).toBe(409);
+            expect((await change({ status: 'CANCELLED', operatorId: cashier.id })).status).toBe(422);
+            expect((await change({ status: 'PREPARING' })).status).toBe(422);
+            expect((await change({ status: 'PREPARING', operatorId: [cashier.id] })).status).toBe(422);
+        });
+
+        it('recusar devolve o estoque mesmo com o saldo negativo', async () => {
+            const order = await createOrder(await createCustomer(), [{ product: beer, quantity: 1 }]);
+            const opened = session();
+            await sync(opened, sale(opened.data.id, 15));
+
+            const res = await request(app).patch(`/pos/orders/${order.id}/status`).set(auth())
+                .send({ status: 'CANCELLED', reason: 'OUT_OF_STOCK', operatorId: cashier.id });
+
+            expect(res.status).toBe(200);
+            expect((await beer.reload()).stock).toBe(-4);
+            const returned = await StockMovement.findOne({ where: { orderId: order.id, type: 'ORDER_CANCELLED' } });
+            expect(returned!).toMatchObject({ createdBy: cashier.id, origin: 'PDV' });
+            expect((await AuditLog.findOne({ where: { action: 'ORDER_REJECTED' } }))!).toMatchObject({ createdBy: cashier.id, origin: 'PDV' });
+        });
+
+        it('quem nao pode atender pedidos recebe 403', async () => {
+            const customer = await createCustomer();
+            const order = await createOrder(customer, [{ product: beer, quantity: 1 }]);
+            const inactive = await createCashier({ status: CustomerStatus.INACTIVE });
+
+            for (const operatorId of [customer.id, inactive.id, 999]) {
+                const res = await request(app).patch(`/pos/orders/${order.id}/status`).set(auth()).send({ status: 'CONFIRMED', operatorId });
+                expect(res.status).toBe(403);
+            }
+        });
+    });
+});
