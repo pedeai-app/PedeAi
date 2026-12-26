@@ -635,6 +635,10 @@ export const swaggerSpec = {
                     totalAmount: { type: "string", description: "Produtos + frete; frete a combinar nao entra.", example: "51.80" },
                     deliveryType: { type: "string", enum: ["DELIVERY", "PICKUP"], example: "DELIVERY" },
                     productsSubtotal: { type: "string", nullable: true, description: "Nulo em pedido antigo.", example: "43.80" },
+                    paymentMethodId: { type: "string", format: "uuid", nullable: true, description: "Forma escolhida no site. Nulo em pedido antigo ou loja sem forma para o site." },
+                    paymentMethodName: { type: "string", nullable: true, description: "Nome da forma copiado no fechamento.", example: "Dinheiro" },
+                    paymentBaseType: { type: "string", enum: PAYMENT_BASE_TYPES, nullable: true, description: "Tipo da forma copiado no fechamento." },
+                    changeFor: { type: "string", nullable: true, description: "Troco para quanto (so dinheiro). Nulo = sem troco.", example: "100.00" },
                     deliveryFee: {
                         type: "string",
                         nullable: true,
@@ -1588,6 +1592,33 @@ export const swaggerSpec = {
                 },
             },
         },
+        "/payment-methods/online": {
+            get: {
+                tags: ["Formas de pagamento"],
+                summary: "Formas aceitas no pedido pelo site (publica)",
+                description: "Ativas e disponiveis em ONLINE ou BOTH. So id, nome e tipo: taxa e prazo ficam na gestao.",
+                responses: {
+                    "200": {
+                        description: "Lista",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "array",
+                                    items: {
+                                        type: "object",
+                                        properties: {
+                                            id: { type: "string", format: "uuid" },
+                                            name: { type: "string", example: "Dinheiro" },
+                                            baseType: { type: "string", enum: PAYMENT_BASE_TYPES },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
         "/payment-methods": {
             get: {
                 tags: ["Formas de pagamento"],
@@ -2148,6 +2179,18 @@ export const swaggerSpec = {
                                         type: "integer",
                                         description: "Endereco salvo do proprio cliente; tem precedencia sobre deliveryAddress. 404 se for de outra pessoa.",
                                     },
+                                    paymentMethodId: {
+                                        type: "string",
+                                        format: "uuid",
+                                        nullable: true,
+                                        description: "Forma ativa e disponivel no site (GET /payment-methods/online). Obrigatoria quando a loja tem alguma.",
+                                    },
+                                    changeFor: {
+                                        type: "number",
+                                        nullable: true,
+                                        description: "Troco para quanto. So em dinheiro e igual ou maior que o total.",
+                                        example: 100,
+                                    },
                                     deliveryAddress: {
                                         type: "object",
                                         description: "Opcional. Sem ele, a entrega vai para o endereco do cadastro com o frete a combinar.",
@@ -2170,7 +2213,7 @@ export const swaggerSpec = {
                 description: "O frete e sempre recalculado no servidor; valor enviado pelo cliente e ignorado.",
                 responses: {
                     "201": { description: "Pedido criado", content: { "application/json": { schema: { $ref: "#/components/schemas/Order" } } } },
-                    "400": { description: "Carrinho vazio, estoque insuficiente, abaixo do pedido minimo, fora da area ou entrega desligada", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
+                    "400": { description: "Carrinho vazio, estoque insuficiente, abaixo do pedido minimo, fora da area, entrega desligada, forma de pagamento ausente ou indisponivel, troco invalido", content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } } },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "404": { description: "addressId inexistente ou de outra pessoa" },
                     "409": { description: "Loja fechada (fora do horario de funcionamento)", content: { "application/json": { schema: { $ref: "#/components/schemas/StoreClosed" } } } },

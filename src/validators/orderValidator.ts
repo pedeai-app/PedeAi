@@ -4,6 +4,7 @@ import { DeliveryType } from "../enum/DeliveryType";
 import { CancellationReason, CANCELLATION_NOTE_MAX } from "../enum/CancellationReason";
 import { addressIdRule, addressRules, MAX_ID } from "./deliveryValidator";
 import { ADDRESS_TOO_LONG, fitsAddressColumn } from "../utils/formatAddress";
+import { single } from "./validationRules";
 
 const REASONS = Object.values(CancellationReason);
 
@@ -87,6 +88,16 @@ export const checkoutValidator = [
     body("deliveryAddress").custom(fitsAddressColumn).withMessage(ADDRESS_TOO_LONG),
     // Endereco salvo: tem precedencia sobre deliveryAddress.
     addressIdRule(),
+
+    // Se a forma vale para o site e se o troco cabe, quem confere e o service.
+    // isUUID e isFloat conferem array item a item: [id] passaria e viraria WHERE IN.
+    single(body("paymentMethodId").optional({ values: "null" }), "A forma de pagamento deve ser um único id.")
+        .isUUID().withMessage("A forma de pagamento deve ser um id válido."),
+
+    single(body("changeFor").optional({ values: "null" }), "O troco deve ser um único valor.")
+        .isFloat({ gt: 0, max: 99999999.99 }).withMessage("O troco deve ser um valor positivo.").bail()
+        .custom((value) => /^\d+(\.\d{1,2})?$/.test(String(value)))
+        .withMessage("O troco deve ter no máximo duas casas decimais."),
 ];
 
 export const listOrdersValidator = [

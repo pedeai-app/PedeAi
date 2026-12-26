@@ -27,6 +27,7 @@ import { Origin } from "../enum/Origin";
 import auditLogService from "./auditLogService";
 import { canTransition, ORDER_STATUS_LABELS, OrderStatusError } from "./orderTransitions";
 import pushService from "./pushService";
+import paymentMethodService from "./paymentMethodService";
 
 export interface StatusChangeInput {
     status: OrderStatus;
@@ -86,6 +87,9 @@ export interface CheckoutInput {
     deliveryAddress?: DeliveryAddress;
     // Endereco salvo do proprio cliente; tem precedencia sobre deliveryAddress.
     addressId?: number;
+    paymentMethodId?: string | null;
+    // Troco para quanto; so em dinheiro.
+    changeFor?: number | null;
 }
 
 const PICKUP_ADDRESS = "Retirada na loja";
@@ -129,9 +133,14 @@ class OrderService {
         // estoque. O frete e sempre calculado aqui: valor vindo do cliente nao entra.
         // Carrinho vazio ou abaixo do minimo vai ser recusado de qualquer jeito: nem
         // gasta a cota do mapa. A conta valendo e refeita com lock dentro da transacao.
+        // Antes do mapa: forma invalida recusa o pedido sem gastar a cota.
+        const payment = await paymentMethodService.resolveForCheckout(input.paymentMethodId ?? null, input.changeFor ?? null);
+
         const deliveryConfig = deliveryType === DeliveryType.DELIVERY ? await deliveryService.getConfig() : null;
         const estimate = deliveryConfig?.active && address ? await this.cartSubtotal(customerId) : null;
-        const worthMeasuring = estimate !== null && estimate >= deliveryConfig!.minOrderAmount;
+        // Troco abaixo dos proprios produtos vai ser recusado na transacao: nem mede.
+        const changeTooLow = payment.changeFor !== null && estimate !== null && payment.changeFor < estimate;
+        const worthMeasuring = estimate !== null && estimate >= deliveryConfig!.minOrderAmount && !changeTooLow;
         const route = worthMeasuring ? await deliveryService.measure(deliveryConfig!, address!) : null;
 
         const placed = await sequelize.transaction(async (transaction) => {
@@ -201,6 +210,16 @@ class OrderService {
             }
 
             const productsSubtotal = toCents(totalAmount);
+
+            // A forma pode ter sido desativada enquanto o mapa respondia.
+            const confirmed = await paymentMethodService.resolveForCheckout(
+                input.paymentMethodId ?? null, input.changeFor ?? null, transaction,
+            );
+            // Troco abaixo dos produtos e recusado antes de olhar a rota: nesse caso o
+            // mapa nem foi consultado, e a falta da rota nao e carrinho mudado.
+            if (confirmed.changeFor !== null && confirmed.changeFor < productsSubtotal) {
+                throw new Error(`O troco deve ser para um valor igual ou maior que o total (${brl(productsSubtotal)}).`);
+            }
             let deliveryAddress = PICKUP_ADDRESS;
             let deliveryFee: number | null = 0;
 
@@ -220,6 +239,13 @@ class OrderService {
                 deliveryFee = deliveryFeeOrFail(deliveryService.price(deliveryConfig, productsSubtotal, route));
             }
 
+            const orderTotal = toCents(productsSubtotal + (deliveryFee ?? 0));
+            // Comparado com o total desta transacao, com o preco de agora. Frete a combinar
+            // nao entra: a loja confere o troco quando acertar o frete.
+            if (confirmed.changeFor !== null && confirmed.changeFor < orderTotal) {
+                throw new Error(`O troco deve ser para um valor igual ou maior que o total (${brl(orderTotal)}).`);
+            }
+
             const order = await Order.create(
                 {
                     customerId,
@@ -233,12 +259,17 @@ class OrderService {
                     productsSubtotal,
                     deliveryFee,
                     // Frete a combinar nao entra: o total fica so com os produtos ate a loja confirmar.
-                    totalAmount: toCents(productsSubtotal + (deliveryFee ?? 0)),
+                    totalAmount: orderTotal,
+                    paymentMethodId: confirmed.method?.id ?? null,
+                    paymentMethodName: confirmed.method?.name ?? null,
+                    paymentBaseType: confirmed.method?.baseType ?? null,
+                    changeFor: confirmed.changeFor,
                 },
                 {
                     fields: [
                         "customerId", "customerName", "deliveryAddress", "invoiceCpf", "status",
                         "deliveryType", "productsSubtotal", "deliveryFee", "totalAmount",
+                        "paymentMethodId", "paymentMethodName", "paymentBaseType", "changeFor",
                     ],
                     transaction,
                 }

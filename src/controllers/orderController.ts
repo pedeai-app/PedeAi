@@ -47,8 +47,13 @@ class OrderController {
                 : null;
 
             // Valor de frete vindo do corpo e ignorado: o service recalcula.
-            const { deliveryType, deliveryAddress, addressId } = req.body ?? {};
-            const order = await orderService.checkout(customerId, { invoiceCpf, deliveryType, deliveryAddress, addressId });
+            const { deliveryType, deliveryAddress, addressId, paymentMethodId } = req.body ?? {};
+            const changeFor = req.body?.changeFor === undefined || req.body.changeFor === null
+                ? null
+                : Number(req.body.changeFor);
+            const order = await orderService.checkout(customerId, {
+                invoiceCpf, deliveryType, deliveryAddress, addressId, paymentMethodId, changeFor,
+            });
 
             return res.status(201).json(order);
 

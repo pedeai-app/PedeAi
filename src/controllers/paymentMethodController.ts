@@ -27,6 +27,11 @@ class PaymentMethodController {
         return res.json(await paymentMethodService.list(getPaymentMethodFilters(req.query)));
     }
 
+    // Publica: o carrinho mostra as opcoes antes do login.
+    async listOnline(_req: Request, res: Response) {
+        return res.json(await paymentMethodService.listOnline());
+    }
+
     async getById(req: Request, res: Response) {
         try {
             return res.json(await paymentMethodService.getById(String(req.params.id)));
