@@ -307,7 +307,7 @@ describe('Sincronizacao do PDV (com banco)', () => {
             expect((await Refund.findOne({ where: { saleReturnId: back.data.id } }))!).toMatchObject({
                 type: 'PIX', amount: '7.90', customerName: 'Ana', pixKey: 'ana@exemplo.com',
             });
-            const movements = await StockMovement.findAll({ where: { saleReturnId: broken.data.id }, order: [['createdAt', 'ASC'], ['quantity', 'DESC']] });
+            const movements = await StockMovement.findAll({ where: { saleReturnId: broken.data.id }, order: [['createdAt', 'ASC']] });
             expect(movements.map((movement) => [movement.id, movement.type, movement.quantity, movement.balanceAfter])).toEqual([
                 [broken.data.items[0].returnStockMovementId, 'RETURN', 1, 9],
                 [broken.data.items[0].lossStockMovementId, 'LOSS', -1, 8],
@@ -372,6 +372,50 @@ describe('Sincronizacao do PDV (com banco)', () => {
 
             expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'CREATED', 'CREATED', 'REJECTED', 'CREATED']);
             expect(res.body.results[3].message).toBe('O estorno no cartão passa do que foi pago no cartão.');
+        });
+
+        it('reenvio simultaneo da mesma devolucao responde EXISTING, nao REJECTED', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id, 2);
+            await sync(opened, sold);
+            const all = giveBack(sold, 2);
+
+            const responses = await Promise.all([sync(all), sync(all), sync(all)]);
+
+            const statuses = responses.map((res) => res.body.results[0].status).sort();
+            expect(statuses).toEqual(['CREATED', 'EXISTING', 'EXISTING']);
+            expect(await SaleReturn.count()).toBe(1);
+            expect((await beer.reload()).stock).toBe(10);
+        });
+
+        it('duas devolucoes juntas da mesma venda nao passam do vendido', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id, 2);
+            await sync(opened, sold);
+
+            const responses = await Promise.all([sync(giveBack(sold, 2)), sync(giveBack(sold, 2))]);
+
+            const statuses = responses.map((res) => res.body.results[0].status).sort();
+            expect(statuses).toEqual(['CREATED', 'REJECTED']);
+            expect(await SaleReturn.count()).toBe(1);
+            expect((await beer.reload()).stock).toBe(10);
+        });
+
+        it('no extrato a perda aparece depois da entrada, e os filtros por RETURN e LOSS funcionam', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id, 3);
+            await sync(opened, sold, giveBack(sold, 2, 'LOSS'));
+            const adminAuth = { Authorization: `Bearer ${tokenFor(admin)}` };
+
+            const all = await request(app).get('/stock-movements').set(adminAuth);
+            const returned = await request(app).get('/stock-movements?type=RETURN').set(adminAuth);
+            const lost = await request(app).get('/stock-movements?type=LOSS').set(adminAuth);
+
+            expect(all.status).toBe(200);
+            expect(all.body.data.slice(0, 3).map((movement: { type: string; balanceAfter: number }) => [movement.type, movement.balanceAfter]))
+                .toEqual([['LOSS', 7], ['RETURN', 9], ['SALE', 7]]);
+            expect(returned.body.data.map((movement: { type: string }) => movement.type)).toEqual(['RETURN']);
+            expect(lost.body.data.map((movement: { type: string; quantity: number }) => [movement.type, movement.quantity])).toEqual([['LOSS', -2]]);
         });
 
         it('perda de produto com saldo negativo volta ao mesmo negativo', async () => {

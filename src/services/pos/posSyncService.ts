@@ -44,6 +44,9 @@ export interface PosRecordResult {
 
 type Data = Record<string, unknown>;
 
+// A mesma devolucao chegou por outra requisicao enquanto esta esperava a venda destravar.
+class AlreadyReceived extends Error {}
+
 const MISSING_REFERENCE = "O registro aponta para um caixa, operador, produto ou forma de pagamento que não existe na API.";
 
 const MODELS: Record<PosRecordType, ModelStatic<CashSession | CashMovement | CashClosing | Sale | SaleReturn>> = {
@@ -87,6 +90,9 @@ class PosSyncService {
             });
             return { id, status: created ? "CREATED" : "EXISTING" };
         } catch (error) {
+            if (error instanceof AlreadyReceived) {
+                return { id, status: "EXISTING" };
+            }
             // O mesmo registro em duas requisicoes juntas: a segunda bate na chave.
             if (error instanceof UniqueConstraintError) {
                 return (await this.exists(type, id))
@@ -183,6 +189,11 @@ class PosSyncService {
         if (!sale) {
             throw new PosRecordError("A venda desta devolução ainda não chegou na API.");
         }
+        // Conferido de novo com a venda travada: o reenvio que esperou o lock veria o que a
+        // primeira requisicao gravou e recusaria por falta de saldo uma devolucao ja aceita.
+        if ((await SaleReturn.count({ where: { id: saleReturn.id }, transaction })) > 0) {
+            throw new AlreadyReceived();
+        }
         const saleItems = new Map(
             (await SaleItem.findAll({ where: { saleId: sale.id }, transaction })).map((item) => [item.id, item]),
         );
@@ -229,6 +240,10 @@ class PosSyncService {
         const items = saleReturn.items
             .map((item) => ({ ...item, productId: saleItems.get(item.saleItemId)!.productId }))
             .sort((a, b) => a.productId - b.productId);
+        // Um milissegundo a mais por movimentacao: a perda fica sempre depois da entrada no extrato.
+        const startedAt = Date.now();
+        let sequence = 0;
+        const nextInstant = () => new Date(startedAt + sequence++);
         for (const { returnStockMovementId, lossStockMovementId, ...item } of items) {
             const product = await Product.findByPk(item.productId, { transaction, lock: Transaction.LOCK.UPDATE });
             if (!product) {
@@ -239,7 +254,13 @@ class PosSyncService {
             // Tudo o que voltou entra; a perda sai logo em seguida, e o saldo fica como estava.
             await stockMovementService.apply(
                 product,
-                { ...movement, id: returnStockMovementId, type: StockMovementType.RETURN, quantity: item.quantity },
+                {
+                    ...movement,
+                    id: returnStockMovementId,
+                    type: StockMovementType.RETURN,
+                    quantity: item.quantity,
+                    createdAt: nextInstant(),
+                },
                 transaction,
             );
             if (item.destination === ReturnDestination.LOSS) {
@@ -253,6 +274,7 @@ class PosSyncService {
                         type: StockMovementType.LOSS,
                         quantity: -item.quantity,
                         allowNegative: true,
+                        createdAt: nextInstant(),
                     },
                     transaction,
                 );

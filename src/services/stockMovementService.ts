@@ -30,6 +30,10 @@ export interface MovementInput {
     origin?: Origin;
     // Venda no balcao: a mercadoria ja saiu, e recusar a baixa so esconderia o furo.
     allowNegative?: boolean;
+    // Quando a mesma transacao grava varias do mesmo produto (devolucao: RETURN e LOSS),
+    // horas estritamente crescentes deixam o extrato na ordem certa; sem isso, o
+    // desempate pelo id (UUID aleatorio) inverteria metade das vezes.
+    createdAt?: Date;
 }
 
 export interface AdjustmentInput {
@@ -95,8 +99,9 @@ class StockMovementService {
                 reason: input.reason ?? null,
                 createdBy: input.createdBy ?? null,
                 origin: input.origin ?? Origin.API,
+                ...(input.createdAt !== undefined ? { createdAt: input.createdAt } : {}),
             },
-            { fields: [...MOVEMENT_FIELDS], transaction },
+            { fields: [...MOVEMENT_FIELDS, ...(input.createdAt !== undefined ? ["createdAt" as const] : [])], transaction },
         );
     }
 
