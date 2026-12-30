@@ -4,6 +4,7 @@ import { Order } from './Order';
 import { Product } from './Product';
 import { Purchase } from './Purchase';
 import { Sale } from './Sale';
+import { SaleReturn } from './SaleReturn';
 import { Origin } from '../enum/Origin';
 import { StockMovementType } from '../enum/StockMovementType';
 
@@ -44,6 +45,11 @@ export class StockMovement extends Model {
     @ForeignKey(() => Sale)
     @Column({ type: DataType.UUID, allowNull: true, field: 'vendaId' })
     declare saleId: string | null;
+
+    // Na entrada RETURN e na saida LOSS da devolucao do balcao.
+    @ForeignKey(() => SaleReturn)
+    @Column({ type: DataType.UUID, allowNull: true, field: 'devolucaoId' })
+    declare saleReturnId: string | null;
 
     // Obrigatorio no ajuste manual.
     @Column({ type: DataType.STRING(500), allowNull: true, field: 'motivo' })

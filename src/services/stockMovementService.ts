@@ -24,6 +24,7 @@ export interface MovementInput {
     orderId?: number | null;
     purchaseId?: string | null;
     saleId?: string | null;
+    saleReturnId?: string | null;
     reason?: string | null;
     createdBy?: number | null;
     origin?: Origin;
@@ -45,7 +46,7 @@ export interface StockMovementFilters {
     to?: string;
 }
 
-const MOVEMENT_FIELDS = ["id", "productId", "type", "quantity", "balanceAfter", "orderId", "purchaseId", "saleId", "reason", "createdBy", "origin"] as const;
+const MOVEMENT_FIELDS = ["id", "productId", "type", "quantity", "balanceAfter", "orderId", "purchaseId", "saleId", "saleReturnId", "reason", "createdBy", "origin"] as const;
 
 // Inicio do dia no relogio da loja, calculado pelo Postgres (como no log de auditoria).
 const startOfStoreDay = (dateExpression: string) =>
@@ -90,6 +91,7 @@ class StockMovementService {
                 orderId: input.orderId ?? null,
                 purchaseId: input.purchaseId ?? null,
                 saleId: input.saleId ?? null,
+                saleReturnId: input.saleReturnId ?? null,
                 reason: input.reason ?? null,
                 createdBy: input.createdBy ?? null,
                 origin: input.origin ?? Origin.API,
