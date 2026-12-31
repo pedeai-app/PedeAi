@@ -282,6 +282,24 @@ describe('Movimentacoes de estoque (com banco)', () => {
             expect(day11.body.data).toEqual([]);
         });
 
+        it('no mesmo instante, a gravada por ultimo fica em cima, qualquer que seja o id', async () => {
+            const admin = await createAdmin();
+            const product = await createProduct({ stock: 10 });
+            const instant = new Date('2026-12-20T15:00:00Z');
+            // Ids na ordem contraria a da gravacao: so a sequencia pode acertar.
+            const ids = ['ffffffff-ffff-4fff-bfff-ffffffffffff', '00000000-0000-4000-8000-000000000000'];
+            for (const [index, id] of ids.entries()) {
+                await StockMovement.create({
+                    id, productId: product.id, type: 'MANUAL_ADJUSTMENT', quantity: 1, balanceAfter: 11 + index,
+                    reason: `Ajuste ${index + 1}`, origin: 'API',
+                });
+            }
+            await StockMovement.update({ createdAt: instant }, { where: { productId: product.id }, silent: true });
+
+            const res = await request(app).get(`/stock-movements?productId=${product.id}`).set(auth(admin));
+            expect(res.body.data.map((m: { reason: string }) => m.reason)).toEqual(['Ajuste 2', 'Ajuste 1']);
+        });
+
         it('exige sessao e MANAGE_REGISTRATIONS; token de API so le', async () => {
             expect((await request(app).get('/stock-movements')).status).toBe(401);
 

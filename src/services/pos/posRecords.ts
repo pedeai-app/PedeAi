@@ -1,5 +1,6 @@
 import { CashMovementType } from "../../enum/CashMovementType";
 import { PaymentBaseType } from "../../enum/PaymentMethod";
+import { RefundType, ReturnDestination } from "../../enum/SaleReturn";
 import { MAX_ID } from "../../validators/deliveryValidator";
 import { MAX_STOCK } from "../../utils/stockLimits";
 
@@ -11,6 +12,7 @@ export enum PosRecordType {
     CASH_SESSION = "CASH_SESSION",
     CASH_MOVEMENT = "CASH_MOVEMENT",
     SALE = "SALE",
+    SALE_RETURN = "SALE_RETURN",
     CASH_CLOSING = "CASH_CLOSING",
 }
 
@@ -67,6 +69,35 @@ export interface SaleRecord extends BaseRecord {
     totalAmount: string;
     items: SaleItemRecord[];
     payments: SalePaymentRecord[];
+}
+
+export interface SaleReturnItemRecord {
+    id: string;
+    saleItemId: string;
+    quantity: number;
+    destination: ReturnDestination;
+    // A entrada RETURN de todo item; a saida LOSS so quando ele vira perda.
+    returnStockMovementId: string;
+    lossStockMovementId: string | null;
+}
+
+export interface RefundRecord {
+    id: string;
+    type: RefundType;
+    amount: string;
+    customerName: string | null;
+    customerContact: string | null;
+    pixKey: string | null;
+}
+
+export interface SaleReturnRecord extends BaseRecord {
+    sessionId: string;
+    saleId: string;
+    reason: string;
+    totalAmount: string;
+    authorizedBy: number;
+    items: SaleReturnItemRecord[];
+    refunds: RefundRecord[];
 }
 
 type Fields = Record<string, unknown>;
@@ -225,4 +256,68 @@ export function readSale(fields: Fields): SaleRecord {
         throw new PosRecordError("O total da venda não bate com os itens e os pagamentos.");
     }
     return sale;
+}
+
+function readSaleReturnItem(value: unknown): SaleReturnItemRecord {
+    const fields = object(value, "items");
+    const destination = oneOf(fields, "destination", Object.values(ReturnDestination));
+    const loss = destination === ReturnDestination.LOSS;
+    if (!loss && fields.lossStockMovementId != null) fail("lossStockMovementId");
+    return {
+        id: uuid(fields, "id"),
+        saleItemId: uuid(fields, "saleItemId"),
+        quantity: integer(fields, "quantity", MAX_STOCK),
+        destination,
+        returnStockMovementId: uuid(fields, "returnStockMovementId"),
+        lossStockMovementId: loss ? uuid(fields, "lossStockMovementId") : null,
+    };
+}
+
+// Os limites sao os do PDV: texto maior seria recusado para sempre.
+function readRefund(value: unknown): RefundRecord {
+    const fields = object(value, "refunds");
+    const type = oneOf(fields, "type", Object.values(RefundType));
+    const amount = money(fields, "amount");
+    if (cents(amount) === 0) fail("amount");
+    const pix = type === RefundType.PIX;
+    for (const name of ["customerName", "customerContact", "pixKey"]) {
+        if (!pix && fields[name] != null) fail(name);
+    }
+    return {
+        id: uuid(fields, "id"),
+        type,
+        amount,
+        customerName: pix ? text(fields, "customerName", 120) : null,
+        customerContact: pix ? text(fields, "customerContact", 60) : null,
+        pixKey: pix ? text(fields, "pixKey", 140) : null,
+    };
+}
+
+/**
+ * So confere o proprio registro. O que depende da venda (item dela, quanto ja voltou,
+ * preco, quanto foi pago no cartao) e conferido na gravacao, com a venda travada.
+ */
+export function readSaleReturn(fields: Fields): SaleReturnRecord {
+    const saleReturn = {
+        ...base(fields),
+        sessionId: uuid(fields, "sessionId"),
+        saleId: uuid(fields, "saleId"),
+        reason: text(fields, "reason", 500),
+        totalAmount: money(fields, "totalAmount", { digits: 10 }),
+        authorizedBy: integer(fields, "authorizedBy", MAX_ID),
+        items: list(fields, "items", MAX_ITEMS).map(readSaleReturnItem),
+        refunds: list(fields, "refunds", Object.values(RefundType).length).map(readRefund),
+    };
+    if (cents(saleReturn.totalAmount) === 0) fail("totalAmount");
+    if (new Set(saleReturn.items.map((item) => item.saleItemId)).size !== saleReturn.items.length) {
+        throw new PosRecordError("Item repetido na devolução.");
+    }
+    if (new Set(saleReturn.refunds.map((refund) => refund.type)).size !== saleReturn.refunds.length) {
+        throw new PosRecordError("Forma de reembolso repetida na devolução.");
+    }
+    const refunded = saleReturn.refunds.reduce((sum, refund) => sum + cents(refund.amount), 0);
+    if (refunded !== cents(saleReturn.totalAmount)) {
+        throw new PosRecordError("Os reembolsos não somam o valor da devolução.");
+    }
+    return saleReturn;
 }

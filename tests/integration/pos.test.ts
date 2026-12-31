@@ -11,6 +11,9 @@ import { Product } from '../../src/models/Product';
 import { Sale } from '../../src/models/Sale';
 import { SaleItem } from '../../src/models/SaleItem';
 import { SalePayment } from '../../src/models/SalePayment';
+import { Refund } from '../../src/models/Refund';
+import { SaleReturn } from '../../src/models/SaleReturn';
+import { SaleReturnItem } from '../../src/models/SaleReturnItem';
 import { StockMovement } from '../../src/models/StockMovement';
 import { UserPermission } from '../../src/models/UserPermission';
 import { ApiTokenScope } from '../../src/enum/ApiTokenScope';
@@ -249,6 +252,179 @@ describe('Sincronizacao do PDV (com banco)', () => {
             const res = await sync(opened, big);
             expect(res.status).toBe(200);
             expect(res.body.results[1].status).toBe('REJECTED');
+        });
+    });
+
+    describe('devolucao', () => {
+        type SaleRecord = ReturnType<typeof sale>;
+        const pix = (amount: string) => ({
+            id: randomUUID(), type: 'PIX', amount, customerName: 'Ana', customerContact: '(11) 99999-0000', pixKey: 'ana@exemplo.com',
+        });
+        const giveBack = (sold: SaleRecord, quantity: number, destination = 'STOCK', data: object = {}) => {
+            const amount = (7.9 * quantity).toFixed(2);
+            return {
+                type: 'SALE_RETURN',
+                data: {
+                    id: randomUUID(),
+                    sessionId: sold.data.sessionId,
+                    saleId: sold.data.id,
+                    operatorId: cashier.id,
+                    authorizedBy: cashier.id,
+                    occurredAt: AT,
+                    reason: 'Cliente desistiu',
+                    totalAmount: amount,
+                    items: [{
+                        id: randomUUID(), saleItemId: sold.data.items[0].id, quantity, destination,
+                        returnStockMovementId: randomUUID(),
+                        lossStockMovementId: destination === 'LOSS' ? randomUUID() : null,
+                    }],
+                    refunds: [pix(amount)],
+                    ...data,
+                },
+            };
+        };
+
+        it('devolve ao estoque, tira de novo o que virou perda, e reenviar nao duplica', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id, 3);
+            const back = giveBack(sold, 1);
+            const broken = giveBack(sold, 1, 'LOSS', { reason: 'Garrafa quebrada', authorizedBy: admin.id });
+
+            const res = await sync(opened, sold, back, broken);
+            const again = await sync(back, broken);
+
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'CREATED', 'CREATED', 'CREATED']);
+            expect(again.body.results.map((result: { status: string }) => result.status)).toEqual(['EXISTING', 'EXISTING']);
+            expect((await beer.reload()).stock).toBe(8);
+            expect(await SaleReturn.count()).toBe(2);
+            expect((await SaleReturn.findByPk(broken.data.id))!).toMatchObject({
+                saleId: sold.data.id, sessionId: opened.data.id, totalAmount: '7.90', createdBy: cashier.id,
+                authorizedBy: admin.id, origin: 'PDV', reason: 'Garrafa quebrada',
+            });
+            expect((await SaleReturnItem.findOne({ where: { saleReturnId: broken.data.id } }))!).toMatchObject({
+                productId: beer.id, quantity: 1, destination: 'LOSS',
+            });
+            expect((await Refund.findOne({ where: { saleReturnId: back.data.id } }))!).toMatchObject({
+                type: 'PIX', amount: '7.90', customerName: 'Ana', pixKey: 'ana@exemplo.com',
+            });
+            const movements = await StockMovement.findAll({ where: { saleReturnId: broken.data.id }, order: [['createdAt', 'ASC']] });
+            expect(movements.map((movement) => [movement.id, movement.type, movement.quantity, movement.balanceAfter])).toEqual([
+                [broken.data.items[0].returnStockMovementId, 'RETURN', 1, 9],
+                [broken.data.items[0].lossStockMovementId, 'LOSS', -1, 8],
+            ]);
+        });
+
+        it('recusa sem gravar nada o que nao fecha com a venda', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id, 2);
+            const other = sale(opened.data.id, 1);
+            const otherItem = { ...giveBack(sold, 1).data.items[0], saleItemId: other.data.items[0].id };
+
+            const res = await sync(
+                opened, sold, other,
+                giveBack(sold, 3, 'STOCK', { totalAmount: '23.70', refunds: [pix('23.70')] }),
+                giveBack(sold, 1, 'STOCK', { items: [otherItem] }),
+                giveBack(sold, 1, 'STOCK', { totalAmount: '9.00', refunds: [pix('9.00')] }),
+                giveBack(sold, 1, 'STOCK', { refunds: [pix('5.00')] }),
+                giveBack(sold, 1, 'STOCK', { refunds: [{ id: randomUUID(), type: 'CARD_REVERSAL', amount: '7.90' }] }),
+                giveBack(sold, 1, 'STOCK', { refunds: [{ ...pix('7.90'), pixKey: ' ' }] }),
+                giveBack(sold, 1, 'STOCK', { saleId: randomUUID() }),
+                giveBack(sold, 2),
+                giveBack(sold, 1),
+            );
+
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual([
+                'CREATED', 'CREATED', 'CREATED', ...Array(7).fill('REJECTED'), 'CREATED', 'REJECTED',
+            ]);
+            const messages = res.body.results.map((result: { message?: string }) => result.message);
+            expect(messages[3]).toBe('De "Heineken no dia" dá para devolver no máximo 2.');
+            expect(messages[4]).toBe('A devolução traz um item que não é desta venda.');
+            expect(messages[5]).toBe('O valor da devolução não bate com os preços da venda.');
+            expect(messages[6]).toBe('Os reembolsos não somam o valor da devolução.');
+            expect(messages[7]).toBe('O estorno no cartão passa do que foi pago no cartão.');
+            expect(messages[8]).toBe('Campo inválido: pixKey.');
+            expect(messages[9]).toBe('A venda desta devolução ainda não chegou na API.');
+            expect(messages[11]).toBe('De "Heineken no dia" dá para devolver no máximo 0.');
+            expect(await SaleReturn.count()).toBe(1);
+            expect(await Refund.count()).toBe(1);
+            expect((await beer.reload()).stock).toBe(9);
+        });
+
+        it('estorno no cartao vai ate o que foi pago no cartao, somando as devolucoes', async () => {
+            const debit = await PaymentMethod.create({
+                name: 'Débito', baseType: PaymentBaseType.DEBIT, feePercentage: 1.5, availableIn: PaymentAvailability.BOTH, origin: 'API',
+            });
+            const opened = session();
+            const sold = sale(opened.data.id, 2, {
+                payments: [
+                    { id: randomUUID(), paymentMethodId: debit.id, methodName: 'Débito', baseType: 'DEBIT', feePercentage: '1.50', amount: '10.00', receivedAmount: '10.00', changeAmount: '0.00' },
+                    { id: randomUUID(), paymentMethodId: cash.id, methodName: 'Dinheiro', baseType: 'CASH', feePercentage: '0.00', amount: '5.80', receivedAmount: '5.80', changeAmount: '0.00' },
+                ],
+            });
+            const card = (amount: string) => ({ id: randomUUID(), type: 'CARD_REVERSAL', amount });
+
+            const res = await sync(
+                opened, sold,
+                giveBack(sold, 1, 'STOCK', { refunds: [card('7.90')] }),
+                giveBack(sold, 1, 'STOCK', { refunds: [card('7.90')] }),
+                giveBack(sold, 1, 'STOCK', { refunds: [card('2.10'), { id: randomUUID(), type: 'CASH', amount: '5.80' }] }),
+            );
+
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(['CREATED', 'CREATED', 'CREATED', 'REJECTED', 'CREATED']);
+            expect(res.body.results[3].message).toBe('O estorno no cartão passa do que foi pago no cartão.');
+        });
+
+        it('reenvio simultaneo da mesma devolucao responde EXISTING, nao REJECTED', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id, 2);
+            await sync(opened, sold);
+            const all = giveBack(sold, 2);
+
+            const responses = await Promise.all([sync(all), sync(all), sync(all)]);
+
+            const statuses = responses.map((res) => res.body.results[0].status).sort();
+            expect(statuses).toEqual(['CREATED', 'EXISTING', 'EXISTING']);
+            expect(await SaleReturn.count()).toBe(1);
+            expect((await beer.reload()).stock).toBe(10);
+        });
+
+        it('duas devolucoes juntas da mesma venda nao passam do vendido', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id, 2);
+            await sync(opened, sold);
+
+            const responses = await Promise.all([sync(giveBack(sold, 2)), sync(giveBack(sold, 2))]);
+
+            const statuses = responses.map((res) => res.body.results[0].status).sort();
+            expect(statuses).toEqual(['CREATED', 'REJECTED']);
+            expect(await SaleReturn.count()).toBe(1);
+            expect((await beer.reload()).stock).toBe(10);
+        });
+
+        it('no extrato a perda aparece depois da entrada, e os filtros por RETURN e LOSS funcionam', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id, 3);
+            await sync(opened, sold, giveBack(sold, 2, 'LOSS'));
+            const adminAuth = { Authorization: `Bearer ${tokenFor(admin)}` };
+
+            const all = await request(app).get('/stock-movements').set(adminAuth);
+            const returned = await request(app).get('/stock-movements?type=RETURN').set(adminAuth);
+            const lost = await request(app).get('/stock-movements?type=LOSS').set(adminAuth);
+
+            expect(all.status).toBe(200);
+            expect(all.body.data.slice(0, 3).map((movement: { type: string; balanceAfter: number }) => [movement.type, movement.balanceAfter]))
+                .toEqual([['LOSS', 7], ['RETURN', 9], ['SALE', 7]]);
+            expect(returned.body.data.map((movement: { type: string }) => movement.type)).toEqual(['RETURN']);
+            expect(lost.body.data.map((movement: { type: string; quantity: number }) => [movement.type, movement.quantity])).toEqual([['LOSS', -2]]);
+        });
+
+        it('perda de produto com saldo negativo volta ao mesmo negativo', async () => {
+            const opened = session();
+            const sold = sale(opened.data.id, 12);
+            const res = await sync(opened, sold, giveBack(sold, 1, 'LOSS'));
+
+            expect(res.body.results[2].status).toBe('CREATED');
+            expect((await beer.reload()).stock).toBe(-2);
         });
     });
 

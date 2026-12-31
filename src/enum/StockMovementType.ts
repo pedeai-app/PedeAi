@@ -11,4 +11,8 @@ export enum StockMovementType {
     PDV_IMPORT = 'PDV_IMPORT',
     // Venda no balcao, recebida do PDV.
     SALE = 'SALE',
+    // Devolucao de venda do balcao: o que volta entra aqui, mesmo o que vira perda.
+    RETURN = 'RETURN',
+    // Saida do que voltou quebrado ou vencido; anda junto com o RETURN da devolucao.
+    LOSS = 'LOSS',
 }

@@ -29,7 +29,7 @@ const PERMISSIONS = [
     "MANAGE_ORDERS",
 ];
 
-const STOCK_MOVEMENT_TYPES = ["INITIAL_BALANCE", "ORDER_PLACED", "ORDER_CANCELLED", "PURCHASE", "MANUAL_ADJUSTMENT", "PDV_IMPORT", "SALE"];
+const STOCK_MOVEMENT_TYPES = ["INITIAL_BALANCE", "ORDER_PLACED", "ORDER_CANCELLED", "PURCHASE", "MANUAL_ADJUSTMENT", "PDV_IMPORT", "SALE", "RETURN", "LOSS"];
 
 const ORDER_STATUSES = ["PENDING", "CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"];
 
@@ -347,6 +347,7 @@ export const swaggerSpec = {
                     orderId: { type: "integer", nullable: true },
                     purchaseId: { type: "string", format: "uuid", nullable: true, description: "Na entrada PURCHASE" },
                     saleId: { type: "string", format: "uuid", nullable: true, description: "Na saida SALE, a venda do balcao" },
+                    saleReturnId: { type: "string", format: "uuid", nullable: true, description: "Na entrada RETURN e na saida LOSS, a devolucao do balcao" },
                     reason: { type: "string", nullable: true, example: "Duas garrafas quebradas." },
                     createdBy: { type: "integer", nullable: true, description: "Nulo na importacao do PDV e no saldo inicial do extrato" },
                     origin: { type: "string", enum: ["API", "PDV"] },
@@ -2465,13 +2466,18 @@ export const swaggerSpec = {
         "/pos/sync": {
             post: {
                 tags: ["PDV"],
-                summary: "Recebe caixa e vendas do balcao, na ordem do lote",
+                summary: "Recebe caixa, vendas e devolucoes do balcao, na ordem do lote",
                 description:
                     "Cada registro entra na sua transacao. Reenviar um id ja gravado responde EXISTING e nao duplica nada. " +
                     "SALE baixa o estoque, que pode ficar negativo. Campos de data por tipo, alem de id, operatorId e occurredAt " +
                     "(ISO em UTC): CASH_SESSION openingFloat; CASH_MOVEMENT sessionId, type (WITHDRAWAL, SUPPLY), amount, reason; " +
                     "SALE sessionId, totalAmount, items (id, stockMovementId, productId, productName, quantity, unitPrice, unitCost) e " +
                     "payments (id, paymentMethodId, methodName, baseType, feePercentage, amount, receivedAmount, changeAmount); " +
+                    "SALE_RETURN sessionId (o caixa da devolucao), saleId, reason, totalAmount, authorizedBy, items (id, saleItemId, quantity, " +
+                    "destination STOCK ou LOSS, returnStockMovementId e, so na perda, lossStockMovementId) e refunds (id, type CASH, " +
+                    "CARD_REVERSAL ou PIX, amount e, so no Pix, customerName, customerContact, pixKey); devolve ao estoque (RETURN) e, " +
+                    "na perda, tira de novo (LOSS). Recusada se o devolvido somado passar do vendido, se o valor nao bater com os " +
+                    "precos da venda ou se o estorno passar do pago no cartao. " +
                     "CASH_CLOSING sessionId, countedAmount, expectedAmount, difference, differenceReason.",
                 security: posToken,
                 requestBody: {
@@ -2484,7 +2490,7 @@ export const swaggerSpec = {
                                 type: "object",
                                 required: ["type", "data"],
                                 properties: {
-                                    type: { type: "string", enum: ["CASH_SESSION", "CASH_MOVEMENT", "SALE", "CASH_CLOSING"] },
+                                    type: { type: "string", enum: ["CASH_SESSION", "CASH_MOVEMENT", "SALE", "SALE_RETURN", "CASH_CLOSING"] },
                                     data: { type: "object", required: ["id"], properties: { id: { type: "string", format: "uuid" } } },
                                 },
                             } },
