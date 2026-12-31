@@ -240,10 +240,6 @@ class PosSyncService {
         const items = saleReturn.items
             .map((item) => ({ ...item, productId: saleItems.get(item.saleItemId)!.productId }))
             .sort((a, b) => a.productId - b.productId);
-        // Um milissegundo a mais por movimentacao: a perda fica sempre depois da entrada no extrato.
-        const startedAt = Date.now();
-        let sequence = 0;
-        const nextInstant = () => new Date(startedAt + sequence++);
         for (const { returnStockMovementId, lossStockMovementId, ...item } of items) {
             const product = await Product.findByPk(item.productId, { transaction, lock: Transaction.LOCK.UPDATE });
             if (!product) {
@@ -259,7 +255,6 @@ class PosSyncService {
                     id: returnStockMovementId,
                     type: StockMovementType.RETURN,
                     quantity: item.quantity,
-                    createdAt: nextInstant(),
                 },
                 transaction,
             );
@@ -274,8 +269,7 @@ class PosSyncService {
                         type: StockMovementType.LOSS,
                         quantity: -item.quantity,
                         allowNegative: true,
-                        createdAt: nextInstant(),
-                    },
+                        },
                     transaction,
                 );
             }
