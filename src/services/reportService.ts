@@ -3,6 +3,7 @@ import { sequelize } from "../config/database";
 import { OrderStatus } from "../enum/OrderStatus";
 import { toCents } from "../utils/money";
 import { STORE_TIME_ZONE } from "../utils/storeTime";
+import apiTokenService from "./apiTokenService";
 
 // Pedido cancelado nao e venda. Os demais contam desde o PENDING: o painel mostra
 // a demanda do periodo, e esperar o DELIVERED esconderia o movimento do dia.
@@ -80,7 +81,7 @@ class ReportService {
         // Produtos: pedido anterior a entrega no checkout nao tem subtotal, e o
         // total dele era so de produtos. Frete nulo e "a combinar" e nao entrou
         // no total, por isso conta como zero.
-        const [revenue, byStatus, topProducts, outOfStock, lowStock, withoutImage, margin] = await Promise.all([
+        const [revenue, byStatus, topProducts, outOfStock, lowStock, withoutImage, margin, lastPosSync] = await Promise.all([
             this.select<RevenueRow>(`
                 SELECT COUNT(*)::int AS "orderCount",
                        COALESCE(SUM(COALESCE(p."subtotalProdutos", p."valorTotal")), 0) AS "products",
@@ -129,6 +130,8 @@ class ReportService {
                   JOIN pedidos p ON p.id = i."pedidoId"
                  WHERE ${ORDER_IN_RANGE}
                    AND p.status IN (:revenueStatuses)`, replacements),
+
+            apiTokenService.lastPosSync(),
         ]);
 
         const totals = revenue[0];
@@ -182,8 +185,11 @@ class ReportService {
                 lowStock,
             },
             productsWithoutImage: withoutImage[0].count,
-            // Reservado para as vendas do balcao (Onda 3, sincronizacao do PDV).
-            pdv: null,
+            // Vendas do balcao (Onda 3). Por ora so a ultima sincronizacao, fora do
+            // periodo: diz se os numeros do balcao estao em dia.
+            pdv: {
+                lastSyncAt: lastPosSync,
+            },
         };
     }
 

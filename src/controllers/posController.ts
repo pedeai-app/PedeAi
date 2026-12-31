@@ -1,20 +1,30 @@
 import { Request, Response } from "express";
 import { AccessError } from "../services/accessError";
+import apiTokenService from "../services/apiTokenService";
 import posCatalogService from "../services/pos/posCatalogService";
 import posOrderService from "../services/pos/posOrderService";
 import posSyncService from "../services/pos/posSyncService";
 import { sendStatusError } from "./orderController";
 
+// So depois de dar certo: erro de validacao ou do banco nao conta como sincronizacao.
+// O requirePosToken ja garantiu que a requisicao veio com o token do PDV.
+const recordSync = (req: Request) => apiTokenService.recordPosSync(req.user!.apiTokenId!);
+
 class PosController {
 
     // Leva hash de PIN: nao pode parar em cache nenhum.
-    async catalog(_req: Request, res: Response) {
+    async catalog(req: Request, res: Response) {
+        const catalog = await posCatalogService.load();
+        await recordSync(req);
         res.set("Cache-Control", "no-store");
-        return res.json(await posCatalogService.load());
+        return res.json(catalog);
     }
 
+    // Registro recusado (REJECTED) ainda conta: o PDV recebeu a resposta e a fila andou.
     async sync(req: Request, res: Response) {
-        return res.json({ results: await posSyncService.receive(req.body.records) });
+        const results = await posSyncService.receive(req.body.records);
+        await recordSync(req);
+        return res.json({ results });
     }
 
     async listOrders(_req: Request, res: Response) {

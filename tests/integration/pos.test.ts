@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import app from '../../src/app';
 import { AuditLog } from '../../src/models/AuditLog';
+import { ApiToken } from '../../src/models/ApiToken';
 import { CashClosing } from '../../src/models/CashClosing';
 import { CashSession } from '../../src/models/CashSession';
 import { Customer } from '../../src/models/Customer';
@@ -99,6 +100,53 @@ describe('Sincronizacao do PDV (com banco)', () => {
         it('token revogado ou de dono rebaixado perde o acesso', async () => {
             await admin.update({ status: CustomerStatus.INACTIVE });
             expect((await request(app).get('/pos/catalog').set(auth())).status).toBe(401);
+        });
+    });
+
+    describe('ultima sincronizacao', () => {
+        const lastSyncOf = async (name: string) =>
+            (await ApiToken.findOne({ where: { name } }))!.lastSyncAt;
+        const dashboard = () => request(app).get('/reports/dashboard').set(auth(tokenFor(admin)));
+
+        it('grava no catalogo e no envio que deram certo; lote invalido nao conta', async () => {
+            expect(await lastSyncOf('PDV')).toBeNull();
+            expect((await dashboard()).body.pdv).toEqual({ lastSyncAt: null });
+
+            expect((await sync({ type: 'CASH_SESSION', data: {} })).status).toBe(422);
+            expect(await lastSyncOf('PDV')).toBeNull();
+
+            const before = Date.now();
+            expect((await request(app).get('/pos/catalog').set(auth())).status).toBe(200);
+            const afterCatalog = await lastSyncOf('PDV');
+            expect(afterCatalog!.getTime()).toBeGreaterThanOrEqual(before);
+
+            // Registro recusado ainda e uma troca que deu certo: a fila do PDV andou.
+            const rejected = await sync({ type: 'CASH_MOVEMENT', data: { id: randomUUID() } });
+            expect(rejected.body.results[0].status).toBe('REJECTED');
+            expect((await lastSyncOf('PDV'))!.getTime()).toBeGreaterThanOrEqual(afterCatalog!.getTime());
+        });
+
+        it('o dashboard mostra a mais recente entre os PDVs, revogados inclusive, e a lista de tokens mostra a de cada um', async () => {
+            const second = await apiTokenService.create(admin.id, { name: 'PDV 2', scope: ApiTokenScope.POS_SYNC });
+            await apiTokenService.create(admin.id, { name: 'MCP' });
+            await ApiToken.update({ lastSyncAt: new Date('2026-12-30T10:00:00Z') }, { where: { name: 'PDV' }, silent: true });
+            await ApiToken.update({ lastSyncAt: new Date('2026-12-30T12:00:00Z') }, { where: { name: 'PDV 2' }, silent: true });
+            // So o PDV grava sincronizacao: valor num token de leitura nao entra na conta.
+            await ApiToken.update({ lastSyncAt: new Date('2026-12-31T00:00:00Z') }, { where: { name: 'MCP' }, silent: true });
+            await apiTokenService.revoke(admin.id, second.id);
+
+            expect((await dashboard()).body.pdv).toEqual({ lastSyncAt: '2026-12-30T12:00:00.000Z' });
+
+            const list = await request(app).get('/api-tokens').set(auth(tokenFor(admin)));
+            const byName = Object.fromEntries(list.body.data.map((t: { name: string; lastSyncAt: string | null }) => [t.name, t.lastSyncAt]));
+            expect(byName).toMatchObject({ PDV: '2026-12-30T10:00:00.000Z', 'PDV 2': '2026-12-30T12:00:00.000Z' });
+        });
+
+        it('a hora so avanca: uma resposta atrasada nao volta o relogio', async () => {
+            const pos = await ApiToken.findOne({ where: { name: 'PDV' } });
+            await apiTokenService.recordPosSync(pos!.id, new Date('2026-12-30T12:00:00Z'));
+            await apiTokenService.recordPosSync(pos!.id, new Date('2026-12-30T11:00:00Z'));
+            expect(await lastSyncOf('PDV')).toEqual(new Date('2026-12-30T12:00:00Z'));
         });
     });
 

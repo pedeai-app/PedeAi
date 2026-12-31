@@ -47,6 +47,8 @@ export interface ApiTokenView {
     scope: ApiTokenScope;
     expiresAt: Date | null;
     lastUsedAt: Date | null;
+    // So no token do PDV; nulo nos outros e no PDV que nunca sincronizou.
+    lastSyncAt: Date | null;
     revokedAt: Date | null;
     createdAt: Date;
     // Calculado, nunca gravado: nao revogado e nao expirado.
@@ -83,6 +85,7 @@ function toView(token: ApiToken, now = new Date()): ApiTokenView {
         scope: token.scope,
         expiresAt: token.expiresAt,
         lastUsedAt: token.lastUsedAt,
+        lastSyncAt: token.lastSyncAt,
         revokedAt: token.revokedAt,
         createdAt: token.createdAt,
         active: isActive(token, now),
@@ -144,6 +147,7 @@ class ApiTokenService {
             role: owner.role,
             temporaryPassword: false,
             tokenScope: apiToken.scope,
+            apiTokenId: apiToken.id,
         };
     }
 
@@ -166,6 +170,30 @@ class ApiTokenService {
                 silent: true,
             },
         );
+    }
+
+    // O PDV terminou uma troca com a API. A condicao no WHERE so deixa a hora avancar:
+    // duas requisicoes juntas nao fazem a mais velha sobrescrever a mais nova.
+    async recordPosSync(apiTokenId: number, now = new Date()) {
+        await ApiToken.update(
+            { lastSyncAt: now },
+            {
+                where: {
+                    id: apiTokenId,
+                    [Op.or]: [{ lastSyncAt: null }, { lastSyncAt: { [Op.lt]: now } }],
+                },
+                silent: true,
+            },
+        );
+    }
+
+    // A mais recente entre os tokens do PDV, revogados inclusive: e a ultima vez que
+    // chegou dado do balcao, nao importa por qual credencial.
+    async lastPosSync(): Promise<Date | null> {
+        const latest = await ApiToken.max<Date | null, ApiToken>('lastSyncAt', {
+            where: { scope: ApiTokenScope.POS_SYNC },
+        });
+        return latest ? new Date(latest) : null;
     }
 
     async list(ownerId: number, { limit, offset }: PaginationParams) {

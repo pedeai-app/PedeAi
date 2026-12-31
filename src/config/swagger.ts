@@ -585,6 +585,7 @@ export const swaggerSpec = {
                     scope: { type: "string", enum: ["READ_ONLY", "OPERATIONS_WRITE", "POS_SYNC"], example: "READ_ONLY" },
                     expiresAt: { type: "string", format: "date-time", nullable: true },
                     lastUsedAt: { type: "string", format: "date-time", nullable: true, description: "Atualizado no maximo uma vez por minuto." },
+                    lastSyncAt: { type: "string", format: "date-time", nullable: true, description: "So no token do PDV: o ultimo /pos/sync ou /pos/catalog que deu certo." },
                     revokedAt: { type: "string", format: "date-time", nullable: true },
                     createdAt: { type: "string", format: "date-time" },
                     active: { type: "boolean", description: "Calculado: nao revogado e nao expirado." },
@@ -950,9 +951,15 @@ export const swaggerSpec = {
                     productsWithoutImage: { type: "integer", description: "Produtos ativos sem foto", example: 7 },
                     pdv: {
                         type: "object",
-                        nullable: true,
-                        description: "Reservado para as vendas do balcao (Onda 3). Por ora sempre null.",
-                        example: null,
+                        description: "Vendas do balcao (Onda 3). Por ora so a ultima sincronizacao.",
+                        properties: {
+                            lastSyncAt: {
+                                type: "string",
+                                format: "date-time",
+                                nullable: true,
+                                description: "Ultimo /pos/sync ou /pos/catalog que deu certo, entre todos os tokens do PDV. Fora do periodo pedido. Nulo: nenhum PDV sincronizou.",
+                            },
+                        },
                     },
                 },
             },
