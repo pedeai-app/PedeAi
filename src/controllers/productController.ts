@@ -75,6 +75,14 @@ class ProductController {
         return res.status(200).json(buildPaginatedResult(rows, count, page, limit));
     }
 
+    async listProductMargins(req: Request, res: Response) {
+        const { page, limit, offset } = getPaginationParams(req.query);
+        // Fora do getProductFilters: na lista publica, este filtro contaria quem vende quase no custo.
+        const filters = { ...getProductFilters(req.query), lowMargin: req.query.lowMargin === "true" };
+        const { rows, count } = await productService.listProductMargins({ page, limit, offset }, filters);
+        return res.status(200).json(buildPaginatedResult(rows, count, page, limit));
+    }
+
     async getProductById(req: Request, res: Response) {
         const { id } = req.params;
         const product = await productService.getProductById(Number(id));
