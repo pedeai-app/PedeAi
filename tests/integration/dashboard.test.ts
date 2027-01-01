@@ -51,7 +51,7 @@ describe('Acesso ao dashboard', () => {
         const res = await dashboard(cashier);
 
         expect(res.status).toBe(200);
-        expect(res.body.pdv).toEqual({ lastSyncAt: null });
+        expect(res.body.pdv).toMatchObject({ lastSyncAt: null, saleCount: 0, revenue: { gross: 0, returns: 0, net: 0 } });
     });
 });
 
@@ -96,6 +96,8 @@ describe('Numeros do dashboard', () => {
         expect(res.body.period).toEqual({ from: '2026-11-01', to: '2026-11-30', timeZone: 'America/Sao_Paulo' });
         expect(res.body.online.revenue).toEqual({ products: 30.4, deliveryFees: 5.01, total: 35.41 });
         expect(res.body.online.orderCount).toBe(4);
+        // Sem venda no balcao, o geral e o proprio online.
+        expect(res.body.combined).toEqual({ revenue: 35.41, salesCount: 4 });
         // 35,41 / 4 = 8,8525: arredonda em centavos.
         expect(res.body.online.averageTicket).toBe(8.85);
         expect(res.body.online.ordersByStatus).toEqual({
@@ -255,7 +257,7 @@ describe('Numeros do dashboard', () => {
         });
         // Negativo, Cinco, Um, Seis e Abaixo do minimo (texto vazio conta como sem foto).
         expect(res.body.productsWithoutImage).toBe(5);
-        expect(res.body.pdv).toEqual({ lastSyncAt: null });
+        expect(res.body.pdv).toMatchObject({ lastSyncAt: null, saleCount: 0, revenue: { gross: 0, returns: 0, net: 0 } });
     });
 });
 
