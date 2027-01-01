@@ -108,7 +108,7 @@ describe('Sincronizacao do PDV (com banco)', () => {
             (await ApiToken.findOne({ where: { name } }))!.lastSyncAt;
         const dashboard = () => request(app).get('/reports/dashboard').set(auth(tokenFor(admin)));
 
-        it('grava no catalogo e no envio que deram certo; lote invalido nao conta', async () => {
+        it('grava no catalogo que deu certo; lote invalido nao conta', async () => {
             expect(await lastSyncOf('PDV')).toBeNull();
             expect((await dashboard()).body.pdv).toEqual({ lastSyncAt: null });
 
@@ -117,13 +117,18 @@ describe('Sincronizacao do PDV (com banco)', () => {
 
             const before = Date.now();
             expect((await request(app).get('/pos/catalog').set(auth())).status).toBe(200);
-            const afterCatalog = await lastSyncOf('PDV');
-            expect(afterCatalog!.getTime()).toBeGreaterThanOrEqual(before);
+            expect((await lastSyncOf('PDV'))!.getTime()).toBeGreaterThanOrEqual(before);
+        });
 
-            // Registro recusado ainda e uma troca que deu certo: a fila do PDV andou.
+        it('grava no envio, mesmo com registro recusado: a fila do PDV andou', async () => {
+            // Comeca numa hora velha: so o proprio envio pode trazer o valor para agora.
+            const old = new Date('2026-12-01T12:00:00Z');
+            await ApiToken.update({ lastSyncAt: old }, { where: { name: 'PDV' }, silent: true });
+
+            const before = Date.now();
             const rejected = await sync({ type: 'CASH_MOVEMENT', data: { id: randomUUID() } });
             expect(rejected.body.results[0].status).toBe('REJECTED');
-            expect((await lastSyncOf('PDV'))!.getTime()).toBeGreaterThanOrEqual(afterCatalog!.getTime());
+            expect((await lastSyncOf('PDV'))!.getTime()).toBeGreaterThanOrEqual(before);
         });
 
         it('o dashboard mostra a mais recente entre os PDVs, revogados inclusive, e a lista de tokens mostra a de cada um', async () => {
