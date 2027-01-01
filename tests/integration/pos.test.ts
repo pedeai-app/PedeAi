@@ -4,6 +4,7 @@ import app from '../../src/app';
 import { AuditLog } from '../../src/models/AuditLog';
 import { ApiToken } from '../../src/models/ApiToken';
 import { CashClosing } from '../../src/models/CashClosing';
+import { Category } from '../../src/models/Category';
 import { CashSession } from '../../src/models/CashSession';
 import { Customer } from '../../src/models/Customer';
 import { OrderStatusChange } from '../../src/models/OrderStatusChange';
@@ -478,6 +479,85 @@ describe('Sincronizacao do PDV (com banco)', () => {
 
             expect(res.body.results[2].status).toBe('CREATED');
             expect((await beer.reload()).stock).toBe(-2);
+        });
+    });
+
+    describe('cadastro de produto', () => {
+        let category: Category;
+        const register = (data: object = {}) => request(app).post('/pos/products').set(auth()).send({
+            operatorId: admin.id, code: '7891234567895', name: 'Cerveja Nova', price: 5.5, cost: 3.5, stock: 24,
+            categoryId: category.id, ...data,
+        });
+
+        beforeEach(async () => {
+            category = await Category.create({ name: 'Cervejas' });
+        });
+
+        it('grava produto, custo, saldo inicial e auditoria, e responde igual ao catalogo', async () => {
+            const res = await register();
+
+            expect(res.status).toBe(201);
+            expect(res.body).toEqual({
+                id: expect.any(Number), name: 'Cerveja Nova', code: '7891234567895', category: 'Cervejas',
+                price: '5.50', regularPrice: null, averageCost: '3.50', stock: 24,
+            });
+            const catalog = await request(app).get('/pos/catalog').set(auth());
+            expect(catalog.body.products).toContainEqual(res.body);
+            expect(await StockMovement.findAll({ where: { productId: res.body.id } })).toMatchObject([
+                { type: 'INITIAL_BALANCE', quantity: 24, balanceAfter: 24, createdBy: admin.id, origin: 'PDV' },
+            ]);
+            expect(await AuditLog.findOne({ where: { action: 'PRODUCT_CREATED' } })).toMatchObject({
+                createdBy: admin.id, origin: 'PDV',
+                details: { productId: res.body.id, after: { name: 'Cerveja Nova', price: '5.50', averageCost: '3.50' } },
+            });
+        });
+
+        it('aceita sem custo, sem estoque e sem categoria', async () => {
+            const res = await register({ cost: null, stock: 0, categoryId: null });
+
+            expect(res.status).toBe(201);
+            expect(res.body).toMatchObject({ averageCost: null, stock: 0, category: null });
+            expect(await StockMovement.count({ where: { productId: res.body.id } })).toBe(0);
+        });
+
+        it('codigo repetido responde 409 e diz de quem ele e, mesmo com dois envios juntos', async () => {
+            expect((await register({ code: '789' })).body.message).toBe('Este código já é do produto "Heineken".');
+            await beer.update({ active: false });
+            const inactive = await register({ code: '789' });
+            expect(inactive.status).toBe(409);
+            expect(inactive.body.message).toContain('desativado');
+
+            const both = await Promise.all([register(), register()]);
+            expect(both.map((res) => res.status).sort()).toEqual([201, 409]);
+            expect(await Product.count({ where: { pdvCode: '7891234567895' } })).toBe(1);
+        });
+
+        it('operador comum so cadastra com a permissao extra', async () => {
+            expect((await register({ operatorId: cashier.id })).status).toBe(403);
+            expect(await Product.count()).toBe(1);
+
+            await UserPermission.create({ userId: cashier.id, permission: 'MANAGE_REGISTRATIONS', grantedBy: admin.id });
+            expect((await register({ operatorId: cashier.id })).status).toBe(201);
+
+            await cashier.update({ status: CustomerStatus.INACTIVE });
+            expect((await register({ operatorId: cashier.id, code: '1' })).status).toBe(403);
+        });
+
+        it('lista so as categorias ativas, e recusa a desativada', async () => {
+            await Category.create({ name: 'Antiga', active: false });
+            const res = await request(app).get('/pos/categories').set(auth());
+            expect(res.body).toEqual({ data: [{ id: category.id, name: 'Cervejas' }] });
+
+            await category.update({ active: false });
+            expect((await register()).status).toBe(404);
+        });
+
+        it.each([
+            { code: '' }, { code: '78 91' }, { code: '1'.repeat(41) }, { code: ['1'] }, { name: 'X' }, { name: undefined },
+            { price: 0 }, { price: 1.999 }, { price: [1, 2] }, { cost: -1 }, { cost: 1.999 }, { stock: -1 }, { stock: 1.5 },
+            { stock: undefined }, { categoryId: 0 }, { operatorId: undefined },
+        ])('recusa %j com 422', async (data) => {
+            expect((await register(data)).status).toBe(422);
         });
     });
 

@@ -200,6 +200,16 @@ export const swaggerSpec = {
             },
             // Corpo do PUT /clientes/{id}. Todos os campos sao opcionais: a rota
             // aceita atualizacao parcial, e o que nao vier fica como esta.
+            PosProduct: {
+                type: "object",
+                properties: {
+                    id: { type: "integer" }, name: { type: "string" }, code: { type: "string", nullable: true },
+                    category: { type: "string", nullable: true },
+                    price: { type: "string", example: "7.90", description: "O que o balcao cobra hoje: o promocional, se a promocao vale la" },
+                    regularPrice: { type: "string", nullable: true, example: "8.50", description: "Preco normal, so quando `price` e o promocional" },
+                    averageCost: { type: "string", nullable: true }, stock: { type: "integer" },
+                },
+            },
             CustomerInput: {
                 type: "object",
                 properties: {
@@ -2441,13 +2451,7 @@ export const swaggerSpec = {
                         content: { "application/json": { schema: {
                             type: "object",
                             properties: {
-                                products: { type: "array", items: { type: "object", properties: {
-                                    id: { type: "integer" }, name: { type: "string" }, code: { type: "string", nullable: true },
-                                    category: { type: "string", nullable: true },
-                                    price: { type: "string", example: "7.90", description: "O que o balcao cobra hoje: o promocional, se a promocao vale la" },
-                                    regularPrice: { type: "string", nullable: true, example: "8.50", description: "Preco normal, so quando `price` e o promocional" },
-                                    averageCost: { type: "string", nullable: true }, stock: { type: "integer" },
-                                } } },
+                                products: { type: "array", items: { $ref: "#/components/schemas/PosProduct" } },
                                 operators: { type: "array", items: { type: "object", properties: {
                                     id: { type: "integer" }, name: { type: "string" }, role: { type: "string", enum: ["ADMIN", "CASHIER"] },
                                     pinHash: { type: "string" }, extraPermissions: { type: "array", items: { type: "string", enum: PERMISSIONS } },
@@ -2518,6 +2522,62 @@ export const swaggerSpec = {
                     },
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { description: "Nao e o token do PDV", content: errorBody },
+                    "422": { $ref: "#/components/responses/ValidationFailed" },
+                    "429": { description: "Limite do token (300 por 15 minutos)", content: errorBody },
+                },
+            },
+        },
+        "/pos/categories": {
+            get: {
+                tags: ["PDV"],
+                summary: "Categorias ativas, para o cadastro de produto no balcao",
+                security: posToken,
+                responses: {
+                    "200": {
+                        description: "Em ordem de nome",
+                        content: { "application/json": { schema: {
+                            type: "object",
+                            properties: { data: { type: "array", items: { type: "object", properties: {
+                                id: { type: "integer" }, name: { type: "string" },
+                            } } } },
+                        } } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Nao e o token do PDV", content: errorBody },
+                    "429": { description: "Limite do token (300 por 15 minutos)", content: errorBody },
+                },
+            },
+        },
+        "/pos/products": {
+            post: {
+                tags: ["PDV"],
+                summary: "Cadastra um produto lido no balcao, em nome do operador",
+                description:
+                    "O operador precisa de MANAGE_REGISTRATIONS. O estoque entra como saldo inicial e o custo como custo medio " +
+                    "inicial. A resposta vem no formato do catalogo, para o PDV vender na hora.",
+                security: posToken,
+                requestBody: {
+                    required: true,
+                    content: { "application/json": { schema: {
+                        type: "object",
+                        required: ["operatorId", "code", "name", "price", "stock"],
+                        properties: {
+                            operatorId: { type: "integer", minimum: 1 },
+                            code: { type: "string", maxLength: 40, description: "Codigo de barras, sem espaco", example: "7891234567895" },
+                            name: { type: "string", minLength: 2, maxLength: 255 },
+                            price: { type: "number", minimum: 0.01, maximum: 99999999.99, example: 5.5 },
+                            cost: { type: "number", nullable: true, minimum: 0, maximum: 99999999.99, example: 3.5 },
+                            stock: { type: "integer", minimum: 0, maximum: 1000000 },
+                            categoryId: { type: "integer", nullable: true, minimum: 1 },
+                        },
+                    } } },
+                },
+                responses: {
+                    "201": { description: "Cadastrado", content: { "application/json": { schema: { $ref: "#/components/schemas/PosProduct" } } } },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": { description: "Nao e o token do PDV, ou o operador nao pode cadastrar", content: errorBody },
+                    "404": { description: "Categoria nao encontrada ou desativada", content: errorBody },
+                    "409": { description: "O codigo ja e de outro produto, ativo ou nao", content: errorBody },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
                     "429": { description: "Limite do token (300 por 15 minutos)", content: errorBody },
                 },

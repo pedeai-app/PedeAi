@@ -9,6 +9,21 @@ import { CustomerStatus } from "../../enum/CustomerStatus";
 import { Role } from "../../enum/Role";
 import { counterPrices } from "../productPrice";
 
+// Exige o produto lido com o custo (scope withCost) ou recem-criado.
+export function toCatalogProduct(product: Product, category: string | null) {
+    const { price, regularPrice } = counterPrices(product);
+    return {
+        id: product.id,
+        name: product.name,
+        code: product.pdvCode ?? null,
+        category,
+        price: Number(price).toFixed(2),
+        regularPrice: regularPrice === null ? null : Number(regularPrice).toFixed(2),
+        averageCost: product.averageCost ?? null,
+        stock: product.stock,
+    };
+}
+
 class PosCatalogService {
 
     /**
@@ -38,19 +53,8 @@ class PosCatalogService {
         });
 
         return {
-            products: products.map((product) => {
-                const { price, regularPrice } = counterPrices(product);
-                return {
-                    id: product.id,
-                    name: product.name,
-                    code: product.pdvCode ?? null,
-                    category: (product.get("category") as Category | null)?.name ?? null,
-                    price: Number(price).toFixed(2),
-                    regularPrice: regularPrice === null ? null : Number(regularPrice).toFixed(2),
-                    averageCost: product.averageCost ?? null,
-                    stock: product.stock,
-                };
-            }),
+            products: products.map((product) =>
+                toCatalogProduct(product, (product.get("category") as Category | null)?.name ?? null)),
             operators: operators.map((operator) => ({
                 id: operator.id,
                 name: operator.name,
