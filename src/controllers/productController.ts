@@ -16,6 +16,7 @@ function respondImageError(res: Response, error: unknown) {
     console.error("Falha ao gravar a foto do produto:", error);
     return res.status(502).json({ message: "Não foi possível salvar a foto agora. Tente de novo em instantes." });
 }
+import { MAX_ID } from "../validators/deliveryValidator";
 import { getPaginationParams, buildPaginatedResult } from "../utils/pagination";
 
 // Le os filtros de busca da query string. Parametros ausentes/invalidos
@@ -28,7 +29,7 @@ function getProductFilters(query: Request["query"]): ProductFilters {
     }
 
     const categoryId = Number(query.categoryId);
-    if (Number.isInteger(categoryId) && categoryId > 0) {
+    if (Number.isInteger(categoryId) && categoryId > 0 && categoryId <= MAX_ID) {
         filters.categoryId = categoryId;
     }
 
@@ -72,6 +73,14 @@ class ProductController {
         const { page, limit, offset } = getPaginationParams(req.query);
         const filters = getProductFilters(req.query);
         const { rows, count } = await productService.listProducts({ page, limit, offset }, filters);
+        return res.status(200).json(buildPaginatedResult(rows, count, page, limit));
+    }
+
+    async listProductMargins(req: Request, res: Response) {
+        const { page, limit, offset } = getPaginationParams(req.query);
+        // Fora do getProductFilters: na lista publica, este filtro contaria quem vende quase no custo.
+        const filters = { ...getProductFilters(req.query), lowMargin: req.query.lowMargin === "true" };
+        const { rows, count } = await productService.listProductMargins({ page, limit, offset }, filters);
         return res.status(200).json(buildPaginatedResult(rows, count, page, limit));
     }
 

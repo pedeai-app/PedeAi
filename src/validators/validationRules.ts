@@ -11,11 +11,11 @@ export const single = (chain: ValidationChain, message: string) =>
 export const bodyField = (name: string, required: boolean) =>
     required ? body(name) : body(name).optional();
 
-export const text = (name: string, label: string, max: number, required: boolean) =>
+export const text = (name: string, label: string, max: number, required: boolean, min = 1) =>
     single(bodyField(name, required), `${label} deve ser um único texto.`)
         .isString().withMessage(`${label} é obrigatório.`)
         .trim()
-        .isLength({ min: 1, max }).withMessage(`${label} deve ter entre 1 e ${max} caracteres.`);
+        .isLength({ min, max }).withMessage(`${label} deve ter entre ${min} e ${max} caracteres.`);
 
 export const oneOf = (name: string, label: string, values: string[], required: boolean) =>
     single(bodyField(name, required), `${label} deve ser um único valor.`)

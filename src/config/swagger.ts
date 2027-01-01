@@ -198,8 +198,6 @@ export const swaggerSpec = {
                     updatedAt: { type: "string", format: "date-time" },
                 },
             },
-            // Corpo do PUT /clientes/{id}. Todos os campos sao opcionais: a rota
-            // aceita atualizacao parcial, e o que nao vier fica como esta.
             PosProduct: {
                 type: "object",
                 properties: {
@@ -210,6 +208,8 @@ export const swaggerSpec = {
                     averageCost: { type: "string", nullable: true }, stock: { type: "integer" },
                 },
             },
+            // Corpo do PUT /clientes/{id}. Todos os campos sao opcionais: a rota
+            // aceita atualizacao parcial, e o que nao vier fica como esta.
             CustomerInput: {
                 type: "object",
                 properties: {
@@ -503,6 +503,26 @@ export const swaggerSpec = {
                     createdAt: { type: "string", format: "date-time" },
                     updatedAt: { type: "string", format: "date-time" },
                 },
+            },
+            ProductMargin: {
+                allOf: [
+                    { $ref: "#/components/schemas/Product" },
+                    {
+                        type: "object",
+                        description: "Sem custo gravado, os quatro campos vem nulos. Nao desconta imposto, taxa do cartao nem despesa.",
+                        properties: {
+                            averageCost: { type: "string", nullable: true, example: "3.50", description: "Custo medio ponderado das compras" },
+                            profit: { type: "string", nullable: true, example: "2.00", description: "Preco que o site cobra hoje menos o custo" },
+                            margin: { type: "string", nullable: true, example: "36.4", description: "Ganho em % do preco de venda" },
+                            marginLevel: {
+                                type: "string",
+                                nullable: true,
+                                enum: ["OK", "LOW", "LOSS"],
+                                description: "LOW: margem abaixo de LOW_MARGIN_PERCENT (services/productMargin). LOSS: vendido abaixo do custo.",
+                            },
+                        },
+                    },
+                ],
             },
             ProductInput: {
                 type: "object",
@@ -1871,6 +1891,36 @@ export const swaggerSpec = {
                     "401": { $ref: "#/components/responses/Unauthorized" },
                     "403": { $ref: "#/components/responses/Forbidden" },
                     "422": { $ref: "#/components/responses/ValidationFailed" },
+                },
+            },
+        },
+        "/products/margins": {
+            get: {
+                tags: ["Produtos"],
+                summary: "Lista produtos com custo, ganho e margem (VIEW_REPORTS)",
+                description: "Aceita os mesmos filtros de GET /products, mais `lowMargin`. O custo nunca sai na lista publica.",
+                security: bearerOrApiToken,
+                parameters: [
+                    { $ref: "#/components/parameters/PageParam" },
+                    { $ref: "#/components/parameters/LimitParam" },
+                    { name: "q", in: "query", schema: { type: "string" } },
+                    { name: "categoryId", in: "query", schema: { type: "integer", minimum: 1 } },
+                    { name: "active", in: "query", schema: { type: "string", enum: ["true", "false"] } },
+                    { name: "available", in: "query", schema: { type: "string", enum: ["true"] } },
+                    { name: "onSale", in: "query", schema: { type: "string", enum: ["true"] } },
+                    { name: "withoutImage", in: "query", schema: { type: "string", enum: ["true"] } },
+                    { name: "lowMargin", in: "query", description: "So pouco ganho ou prejuizo.", schema: { type: "string", enum: ["true"] } },
+                ],
+                responses: {
+                    "200": {
+                        description: "Lista paginada de produtos com o ganho",
+                        content: { "application/json": { schema: paginatedResponse("#/components/schemas/ProductMargin") } },
+                    },
+                    "401": { $ref: "#/components/responses/Unauthorized" },
+                    "403": {
+                        description: "Sem a permissao VIEW_REPORTS, ou senha temporaria ainda nao trocada",
+                        content: errorBody,
+                    },
                 },
             },
         },

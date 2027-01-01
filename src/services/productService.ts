@@ -5,6 +5,7 @@ import { Category } from '../models/Category';
 import { PaginationParams } from '../utils/pagination';
 import { AVAILABLE_FILTER } from './productAvailability';
 import { ON_SALE_FILTER } from './productPrice';
+import { LOW_MARGIN_FILTER, marginOf } from './productMargin';
 import auditLogService from './auditLogService';
 import productImageService from './productImageService';
 import { OrderItem } from '../models/OrderItem';
@@ -59,6 +60,8 @@ export interface ProductFilters {
     withoutImage?: boolean;
     /** So o que esta em promocao. */
     onSale?: boolean;
+    /** So o que da pouco ganho ou prejuizo. Revela o custo: nunca vem da rota publica. */
+    lowMargin?: boolean;
 }
 
 class ProductService {
@@ -95,7 +98,18 @@ class ProductService {
             return product;
         });
     }
-    async listProducts({ limit, offset }: PaginationParams, filters: ProductFilters = {}) {
+
+    /** A listagem com custo e ganho, para a gestao. */
+    async listProductMargins(pagination: PaginationParams, filters: ProductFilters = {}) {
+        const { rows, count } = await this.listProducts(pagination, filters, 'withCost');
+        return { rows: rows.map((product) => ({ ...product.toJSON(), ...marginOf(product) })), count };
+    }
+
+    async listProducts(
+        { limit, offset }: PaginationParams,
+        filters: ProductFilters = {},
+        scope: 'defaultScope' | 'withCost' = 'defaultScope',
+    ) {
         // Condicoes acumuladas num AND, e nao com Object.assign: a busca e a
         // disponibilidade usam as duas um [Op.or], e a segunda sobrescreveria a
         // primeira em silencio — a busca pararia de filtrar sem erro nenhum.
@@ -121,11 +135,14 @@ class ProductService {
         if (filters.onSale) {
             conditions.push(ON_SALE_FILTER);
         }
+        if (filters.lowMargin) {
+            conditions.push(LOW_MARGIN_FILTER);
+        }
         if (filters.withoutImage) {
             conditions.push({ [Op.or]: [{ imageUrl: null }, { imageUrl: '' }] });
         }
 
-        return await Product.findAndCountAll({
+        return await Product.scope(scope).findAndCountAll({
             where: { [Op.and]: conditions },
             include: [{ model: Category }],
             limit,

@@ -39,8 +39,7 @@ export const posProductValidator = [
     // VARCHAR(40), a mesma coluna do codigo de barras da importacao.
     text("code", "O código de barras", 40, true).bail()
         .matches(/^\S+$/).withMessage("O código de barras não pode ter espaço."),
-    text("name", "O nome", 255, true).bail()
-        .isLength({ min: 2 }).withMessage("O nome deve ter entre 2 e 255 caracteres."),
+    text("name", "O nome", 255, true, 2),
     single(body("price"), "O preço deve ser um único número.")
         .isFloat({ min: 0.01, max: MAX_PRICE }).withMessage(`O preço deve ser maior que zero e até ${MAX_PRICE}.`).bail()
         .isDecimal(CENTS).withMessage("O preço pode ter no máximo 2 casas decimais."),
