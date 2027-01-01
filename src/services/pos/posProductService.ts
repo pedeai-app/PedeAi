@@ -1,4 +1,4 @@
-import { UniqueConstraintError } from "sequelize";
+import { Transaction, UniqueConstraintError } from "sequelize";
 import { sequelize } from "../../config/database";
 import { Category } from "../../models/Category";
 import { Customer } from "../../models/Customer";
@@ -38,11 +38,12 @@ class PosProductService {
      */
     async register(input: PosProductInput, operatorId: number) {
         await this.requireRegistrar(operatorId);
-        const category = await this.findCategory(input.categoryId);
         await this.requireFreeCode(input.code);
 
         try {
-            const product = await sequelize.transaction(async (transaction) => {
+            return await sequelize.transaction(async (transaction) => {
+                // Travada: excluir ou desativar a categoria espera o cadastro terminar.
+                const category = await this.findCategory(input.categoryId, transaction);
                 // Nasce com zero: o estoque informado entra como saldo inicial no extrato.
                 const created = await Product.create(
                     {
@@ -81,9 +82,8 @@ class PosProductService {
                         },
                     },
                 }, transaction);
-                return created;
+                return toCatalogProduct(created, category?.name ?? null);
             });
-            return toCatalogProduct(product, category?.name ?? null);
         } catch (error) {
             // Dois cadastros do mesmo codigo ao mesmo tempo: o segundo bate no indice unico.
             if (error instanceof UniqueConstraintError) {
@@ -105,11 +105,11 @@ class PosProductService {
         }
     }
 
-    private async findCategory(id: number | null) {
+    private async findCategory(id: number | null, transaction: Transaction) {
         if (id === null) {
             return null;
         }
-        const category = await Category.findOne({ where: { id, active: true } });
+        const category = await Category.findOne({ where: { id, active: true }, transaction, lock: transaction.LOCK.SHARE });
         if (!category) {
             throw new RegistrationError("NOT_FOUND", "Categoria não encontrada ou desativada.");
         }

@@ -559,6 +559,12 @@ describe('Sincronizacao do PDV (com banco)', () => {
         ])('recusa %j com 422', async (data) => {
             expect((await register(data)).status).toBe(422);
         });
+
+        it.each(['', 'X', 'a'.repeat(256)])('nome fora do tamanho diz o limite certo', async (name) => {
+            expect((await register({ name })).body.errors).toEqual([
+                expect.objectContaining({ mensagem: 'O nome deve ter entre 2 e 255 caracteres.' }),
+            ]);
+        });
     });
 
     describe('pedidos do site', () => {
