@@ -951,7 +951,7 @@ export const swaggerSpec = {
                     productsWithoutImage: { type: "integer", description: "Produtos ativos sem foto", example: 7 },
                     pdv: {
                         type: "object",
-                        description: "Vendas do balcao (Onda 3). Por ora so a ultima sincronizacao.",
+                        description: "Vendas do balcao que o PDV ja mandou, no periodo (pela hora em que aconteceram no PDV). Valores em reais, arredondados em centavos.",
                         properties: {
                             lastSyncAt: {
                                 type: "string",
@@ -959,6 +959,44 @@ export const swaggerSpec = {
                                 nullable: true,
                                 description: "Ultimo /pos/sync ou /pos/catalog que deu certo, entre todos os tokens do PDV. Fora do periodo pedido. Nulo: nenhum PDV sincronizou.",
                             },
+                            revenue: {
+                                type: "object",
+                                properties: {
+                                    gross: { type: "number", description: "Soma das vendas", example: 39.5 },
+                                    returns: { type: "number", description: "Soma das devolucoes feitas no periodo, mesmo de venda de outro periodo", example: 7.9 },
+                                    net: { type: "number", description: "gross - returns", example: 31.6 },
+                                },
+                            },
+                            saleCount: { type: "integer", example: 2 },
+                            returnCount: { type: "integer", example: 1 },
+                            averageTicket: { type: "number", description: "gross / saleCount; 0 sem venda", example: 19.75 },
+                            byPaymentType: {
+                                type: "object",
+                                description: "Pago por tipo de forma (sem o troco). Todo tipo vem, zerado se nao houve.",
+                                properties: {
+                                    CASH: { type: "number" },
+                                    PIX: { type: "number" },
+                                    DEBIT: { type: "number" },
+                                    CREDIT: { type: "number" },
+                                },
+                            },
+                            refundsByType: {
+                                type: "object",
+                                description: "Devolvido ao cliente por tipo de reembolso. Todo tipo vem, zerado se nao houve.",
+                                properties: {
+                                    CASH: { type: "number" },
+                                    CARD_REVERSAL: { type: "number" },
+                                    PIX: { type: "number" },
+                                },
+                            },
+                        },
+                    },
+                    combined: {
+                        type: "object",
+                        description: "Online mais balcao no periodo.",
+                        properties: {
+                            revenue: { type: "number", description: "online.revenue.total + pdv.revenue.net", example: 67.01 },
+                            salesCount: { type: "integer", description: "online.orderCount + pdv.saleCount", example: 6 },
                         },
                     },
                 },

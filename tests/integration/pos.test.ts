@@ -110,7 +110,7 @@ describe('Sincronizacao do PDV (com banco)', () => {
 
         it('grava no catalogo que deu certo; lote invalido nao conta', async () => {
             expect(await lastSyncOf('PDV')).toBeNull();
-            expect((await dashboard()).body.pdv).toEqual({ lastSyncAt: null });
+            expect((await dashboard()).body.pdv).toMatchObject({ lastSyncAt: null });
 
             expect((await sync({ type: 'CASH_SESSION', data: {} })).status).toBe(422);
             expect(await lastSyncOf('PDV')).toBeNull();
@@ -140,7 +140,7 @@ describe('Sincronizacao do PDV (com banco)', () => {
             await ApiToken.update({ lastSyncAt: new Date('2026-12-31T00:00:00Z') }, { where: { name: 'MCP' }, silent: true });
             await apiTokenService.revoke(admin.id, second.id);
 
-            expect((await dashboard()).body.pdv).toEqual({ lastSyncAt: '2026-12-30T12:00:00.000Z' });
+            expect((await dashboard()).body.pdv).toMatchObject({ lastSyncAt: '2026-12-30T12:00:00.000Z' });
 
             const list = await request(app).get('/api-tokens').set(auth(tokenFor(admin)));
             const byName = Object.fromEntries(list.body.data.map((t: { name: string; lastSyncAt: string | null }) => [t.name, t.lastSyncAt]));
@@ -336,6 +336,46 @@ describe('Sincronizacao do PDV (com banco)', () => {
                 },
             };
         };
+
+        it('o dashboard soma o balcao do periodo no fuso da loja, tira as devolucoes e junta com o online', async () => {
+            const debit = await PaymentMethod.create({
+                name: 'Débito', baseType: PaymentBaseType.DEBIT, feePercentage: 0, availableIn: PaymentAvailability.BOTH, origin: 'API',
+            });
+            const opened = session();
+            const inCash = sale(opened.data.id, 3);
+            const onDebit = sale(opened.data.id, 2);
+            onDebit.data.payments = [{
+                ...onDebit.data.payments[0], paymentMethodId: debit.id, methodName: 'Débito', baseType: 'DEBIT',
+                receivedAmount: onDebit.data.totalAmount, changeAmount: '0.00',
+            }];
+            // 23:30 de 30/11 no relogio da loja: fica fora de dezembro.
+            const november = sale(opened.data.id, 1, { occurredAt: '2026-12-01T02:30:00Z' });
+            const back = giveBack(inCash, 1);
+
+            const res = await sync(opened, inCash, onDebit, november, back);
+            expect(res.body.results.map((result: { status: string }) => result.status)).toEqual(Array(5).fill('CREATED'));
+
+            const report = await request(app)
+                .get('/reports/dashboard?from=2026-12-01&to=2026-12-31')
+                .set(auth(tokenFor(admin)));
+
+            expect(report.status).toBe(200);
+            expect(report.body.pdv).toEqual({
+                lastSyncAt: expect.any(String),
+                revenue: { gross: 39.5, returns: 7.9, net: 31.6 },
+                saleCount: 2,
+                returnCount: 1,
+                averageTicket: 19.75,
+                byPaymentType: { CASH: 23.7, PIX: 0, DEBIT: 15.8, CREDIT: 0 },
+                refundsByType: { CASH: 0, CARD_REVERSAL: 0, PIX: 7.9 },
+            });
+            expect(report.body.combined).toEqual({ revenue: 31.6, salesCount: 2 });
+
+            const november30 = await request(app)
+                .get('/reports/dashboard?from=2026-11-30&to=2026-11-30')
+                .set(auth(tokenFor(admin)));
+            expect(november30.body.pdv).toMatchObject({ saleCount: 1, revenue: { gross: 7.9, returns: 0, net: 7.9 } });
+        });
 
         it('devolve ao estoque, tira de novo o que virou perda, e reenviar nao duplica', async () => {
             const opened = session();
