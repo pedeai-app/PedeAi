@@ -41,6 +41,10 @@ export class ApiToken extends Model {
     @Column({ type: DataType.DATE, allowNull: true, field: 'ultimoUsoEm' })
     declare lastUsedAt: Date | null;
 
+    // So no token do PDV: o ultimo /pos/sync ou /pos/catalog que deu certo.
+    @Column({ type: DataType.DATE, allowNull: true, field: 'ultimaSincronizacaoEm' })
+    declare lastSyncAt: Date | null;
+
     @Column({ type: DataType.DATE, allowNull: true, field: 'revogadoEm' })
     declare revokedAt: Date | null;
 

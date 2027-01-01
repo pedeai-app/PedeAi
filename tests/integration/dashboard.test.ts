@@ -51,7 +51,7 @@ describe('Acesso ao dashboard', () => {
         const res = await dashboard(cashier);
 
         expect(res.status).toBe(200);
-        expect(res.body.pdv).toBeNull();
+        expect(res.body.pdv).toEqual({ lastSyncAt: null });
     });
 });
 
@@ -255,7 +255,7 @@ describe('Numeros do dashboard', () => {
         });
         // Negativo, Cinco, Um, Seis e Abaixo do minimo (texto vazio conta como sem foto).
         expect(res.body.productsWithoutImage).toBe(5);
-        expect(res.body.pdv).toBeNull();
+        expect(res.body.pdv).toEqual({ lastSyncAt: null });
     });
 });
 

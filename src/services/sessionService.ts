@@ -18,6 +18,8 @@ export interface Session {
     temporaryPassword: boolean;
     // So quando a requisicao veio com token de API; ausente na sessao do JWT.
     tokenScope?: ApiTokenScope;
+    // Junto com o tokenScope: qual token, para gravar a sincronizacao do PDV.
+    apiTokenId?: number;
 }
 
 type TokenOwner = Pick<Customer, "id" | "role" | "passwordChangedAt">;
