@@ -1917,7 +1917,10 @@ export const swaggerSpec = {
                         content: { "application/json": { schema: paginatedResponse("#/components/schemas/ProductMargin") } },
                     },
                     "401": { $ref: "#/components/responses/Unauthorized" },
-                    "403": { $ref: "#/components/responses/Forbidden" },
+                    "403": {
+                        description: "Sem a permissao VIEW_REPORTS, ou senha temporaria ainda nao trocada",
+                        content: errorBody,
+                    },
                 },
             },
         },

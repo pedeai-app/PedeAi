@@ -51,6 +51,14 @@ describe('Custo, ganho e margem por produto', () => {
         expect(res.body.data[0].category.name).toBe('Cervejas');
     });
 
+    // Acima do INTEGER do Postgres a consulta estouraria: como todo filtro invalido, nao entra.
+    it.each(['/products', '/products/margins'])('%s ignora categoria que nao cabe num id', async (path) => {
+        await createProduct();
+        const res = await request(app).get(path).set(auth).query({ categoryId: 2147483648 });
+        expect(res.status).toBe(200);
+        expect(res.body.pagination.total).toBe(1);
+    });
+
     it('so quem ve relatorios ve o custo', async () => {
         const cashier = await createCashier();
         const as = (token?: string) => {
